@@ -81,11 +81,23 @@ class Radio:
     def playable(self, segment: Segment) -> bool:
         return segment.complete or segment.available >= start_margin(self.rtf, segment.duration)
 
+    def buffered(self) -> float:
+        """Seconds of music left to play in the songs that are made."""
+        left = -self.position if self.current >= 0 else 0.0
+        for segment in self.segments[max(0, self.current) :]:
+            if segment.status in (READY, PLAYING):
+                left += (segment.leave if segment.complete else segment.available) - segment.enter
+        return left
+
     def snapshot(self) -> dict:
         with self.lock:
             warnings = list(self.director.warnings)
             if self.rtf and self.rtf < SLOW_RTF:
                 warnings.append({"code": "slow", "rtf": round(self.rtf, 2)})
+            if self.writer:
+                warnings = [w for w in warnings if w["code"] != "lyrics-needed"]
+                if self.writer.error:
+                    warnings.append({"code": "writer-failed", "message": self.writer.error})
             return {
                 "station": self.station.to_dict(),
                 "segments": [
@@ -103,6 +115,7 @@ class Radio:
                 "rtf": self.rtf and round(self.rtf, 2),
                 "warnings": warnings,
                 "service_error": self.service_error,
+                "writer": self.writer and self.writer.source.name,
                 "writing": bool(self.writer and self.writer.busy),
             }
 
@@ -183,6 +196,7 @@ class Radio:
                 self.follow(self.active)
             if not self.active and not self.closed:
                 self.submit()
+            self.write_ahead()
             self.service_error = None
         except ServiceError as error:
             if self.service_error != str(error):
@@ -196,6 +210,13 @@ class Radio:
                 self.service.stop(session)
             if status not in ("queued", "created"):  # A waiting song can only be stopped once it runs.
                 self.abandoned.remove(session)
+
+    def write_ahead(self) -> None:
+        """Have the next song's words written while the current one is made."""
+        with self.lock:
+            segment = next((s for s in self.segments if s.status == PLANNED), None)
+            if self.writer and segment and not self.closed:
+                self.writer.begin(self, segment)
 
     def submit(self) -> None:
         with self.lock:

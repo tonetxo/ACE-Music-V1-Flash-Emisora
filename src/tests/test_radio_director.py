@@ -161,6 +161,15 @@ class Journey(unittest.TestCase):
         self.assertFalse(is_sung(plan[0].lyrics))
         self.assertTrue(is_sung(plan[-1].lyrics))
 
+    def test_the_instrumental_mode_has_no_voice_and_no_words(self):
+        sung = "[Verse 1 - Soft Voice]\nrain on the river"
+        start = {"caption": "Dream pop, soft female vocal, chorus guitars, warm pads, calm", "lyrics": sung}
+        end = {"caption": "Synthwave with male vocals, analog synths, gated drums, energetic", "lyrics": sung}
+        for segment in Director(station(start=start, end=end, vocals="instrumental", segments=8)).plan():
+            self.assertFalse(is_sung(segment.lyrics))
+            self.assertIn("Instrumental, no vocals", segment.caption)
+            self.assertNotRegex(segment.caption, "female|male")
+
     def test_a_new_destination_keeps_what_is_already_being_made(self):
         director = Director(station())
         director.extend(6)

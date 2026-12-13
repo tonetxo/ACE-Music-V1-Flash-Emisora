@@ -203,13 +203,7 @@ class Director:
         lyrics = self.lyrics(start, end, t, duration, fields, index)
         instrumental = not is_sung(lyrics)
         if t in (0.0, 1.0):
-            own = (end if t else start).caption
-            edge = descriptors.boundary_sentence(instrumental)
-            own = own.strip()
-            stop = "" if own[-1] in ".!?…" else "."
-            caption = own if edge in own else f"{own}{stop} {edge}"
-            if instrumental and "instrumental" not in own.lower():
-                caption = f"Instrumental, no vocals. {caption}"
+            caption = self.own_caption(end if t else start, instrumental)
         else:
             caption = descriptors.compose(fields, instrumental)
         return Segment(
@@ -226,6 +220,19 @@ class Director:
             leg=leg.number,
         )
 
+    @staticmethod
+    def own_caption(prompt: Prompt, instrumental: bool) -> str:
+        """The user's own words at an end of the journey, with an edge the next song can fade over."""
+        edge = descriptors.boundary_sentence(instrumental)
+        own = prompt.caption.strip()
+        if edge in own:
+            return own
+        if instrumental and prompt.fields.voice:
+            # "No vocals" next to the voice the user describes would be a contradiction.
+            return descriptors.compose(prompt.fields, True)
+        opening = "Instrumental, no vocals. " if instrumental and "instrumental" not in own.lower() else ""
+        return f"{opening}{own}{'' if own[-1] in '.!?…' else '.'} {edge}"
+
     def held(self, index: int) -> Segment:
         """Another song in the style of the last one, while the journey is frozen."""
         last = self.segments[-1]
@@ -235,6 +242,7 @@ class Director:
             seed=self.seed(index),
             duration=self.duration(index, self.legs[-1]),
             frozen=True,
+            writer="descriptors",
             status=PLANNED,
             session_id=None,
             available=0.0,
@@ -372,10 +380,14 @@ class Director:
                 changed = True
             except ValueError:
                 continue
-        start = self.legs[-1].start
-        if changed and None in (start.bpm, start.keyscale, start.timesignature):
-            self.replan()
-            self.check_tempo(self.legs[-1])
+        if not changed:
+            return
+        legs = {leg.number: leg for leg in self.legs}
+        for segment in self.segments:
+            leg = legs.get(segment.leg)
+            if segment.status == PLANNED and leg and not segment.frozen:
+                segment.bpm, segment.keyscale, segment.timesignature = self.musical(leg, segment.index - leg.first)
+        self.check_tempo(self.legs[-1])
 
     def plan(self, limit: int = 1000) -> list[Segment]:
         """Every segment of the first journey, for `--plan-only`."""
