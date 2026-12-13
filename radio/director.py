@@ -317,6 +317,13 @@ class Director:
         while len(self.legs) > 1 and self.legs[-1].first >= len(self.segments):
             self.legs.pop()
 
+    def adjust(self) -> None:
+        """Share the time that is left among the segments that are still only a plan."""
+        legs = {leg.number: leg for leg in self.legs}
+        for segment in self.segments:
+            if segment.status == PLANNED:
+                segment.duration = self.duration(segment.index, legs.get(segment.leg, self.legs[-1]))
+
     def remaining(self) -> int:
         leg = self.legs[-1]
         return max(0, leg.first + leg.count - len(self.segments))
