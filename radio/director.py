@@ -1,0 +1,376 @@
+"""Decides what each segment of the station sounds like, a few segments ahead of the music."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import random
+import re
+
+from . import descriptors
+from .interpolate import (
+    MAX_TEMPO_JUMP,
+    curve_points,
+    key_name,
+    key_points,
+    key_position,
+    largest_jump,
+    normalize_key,
+    tempo_points,
+)
+from .schema import MAX_PROMPT_CHARS, PLANNED, Fields, Prompt, Segment, Station
+
+RETRY_SEED = 1_000_003
+# A changed destination is reached over at least this many segments, however late it comes.
+SHORTEST_LEG = 4
+SECONDS_PER_LINE = 4.0
+
+# Destinations for the modes that choose their own.
+DESTINATIONS = [
+    Prompt("", "", 70, None, 4, Fields("ambient electronica", "", ["warm analog pads", "felt piano", "sub bass"],
+           ["calm", "nocturnal"], ["spacious reverb"])),
+    Prompt("", "", 84, None, 4, Fields("lo-fi hip hop", "", ["Rhodes piano", "dusty drums", "upright bass"],
+           ["mellow", "nostalgic"], ["vinyl crackle"])),
+    Prompt("", "", 96, None, 4, Fields("dub reggae", "", ["deep bass", "offbeat guitar", "organ", "rimshot drums"],
+           ["hypnotic", "warm"], ["tape echo"])),
+    Prompt("", "", 104, None, 4, Fields("modern funk", "", ["slap bass", "clavinet", "horn section", "tight drums"],
+           ["playful", "bouncy"], ["punchy mix"])),
+    Prompt("", "", 112, None, 4, Fields("synthwave", "", ["analog synth lead", "pulsing synth bass", "gated drums"],
+           ["nostalgic", "driving"], ["wide stereo mix"])),
+    Prompt("", "", 122, None, 4, Fields("deep house", "", ["electric piano", "round bassline", "four-on-the-floor kick",
+           "shakers"], ["groovy", "warm"], ["clean modern production"])),
+    Prompt("", "", 128, None, 4, Fields("melodic techno", "", ["arpeggiated synth", "rumbling bass", "driving kick",
+           "metallic percussion"], ["hypnotic", "intense"], ["polished club mix"])),
+    Prompt("", "", 90, None, 4, Fields("cinematic post-rock", "", ["clean electric guitars", "cello", "live drums",
+           "bass guitar"], ["wistful", "hopeful"], ["wide, spacious mix"])),
+    Prompt("", "", 100, None, 4, Fields("modal jazz", "", ["tenor saxophone", "upright bass", "brushed drums", "piano"],
+           ["smooth", "reflective"], ["warm live recording"])),
+]  # fmt: skip
+
+
+@dataclass
+class Leg:
+    """One journey between two prompts: `count` segments, the first of them number `first`."""
+
+    number: int
+    first: int
+    count: int
+    start: Prompt
+    end: Prompt
+    positions: list[float]
+
+
+def lyric_sections(lyrics: str) -> list[str]:
+    return [part.strip() for part in re.split(r"\n(?=\s*\[)", lyrics.strip()) if part.strip()]
+
+
+def is_sung(lyrics: str) -> bool:
+    """Whether any line is sung, as acemusic.lm.contract.is_instrumental_lyric decides it."""
+    return any(line.strip() and not re.fullmatch(r"(?:\[[^]]+\]\s*)+", line.strip()) for line in lyrics.splitlines())
+
+
+class Director:
+    """Writes segments lazily, so the destination can change while the music plays."""
+
+    def __init__(self, station: Station):
+        self.station = station
+        self.segments: list[Segment] = []
+        self.warnings: list[dict] = []
+        self.frozen = False
+        self.longer = False  # Set when the machine is slow: longer songs pay the start-up less often.
+        self.held_count = 0  # Segments of the journey left when it was frozen.
+        self.learned: dict = {}  # Tempo, key and metre the model chose when the user gave none.
+        end = station.end or self.destination(station.start, 0)
+        self.legs = [self.leg(0, 0, self.total_segments(), station.start, end)]
+        if any(self.wants_vocals(leg) and not self.sings(leg) for leg in (self.legs[0].start, self.legs[0].end)):
+            self.warnings.append({"code": "lyrics-needed"})
+
+    # Length
+
+    def total_segments(self) -> int:
+        if self.station.segments:
+            return self.station.segments
+        low, high = self.station.segment_seconds
+        fade = self.station.crossfade_seconds
+        total = self.station.total_minutes * 60
+        return max(2, round((total - fade) / ((low + high) / 2 - fade)))
+
+    def duration(self, index: int, leg: Leg) -> float:
+        """Seconds for this segment, sharing what is left of the journey among what is left to play."""
+        low, high = self.station.segment_seconds
+        if self.longer:
+            return high
+        base = (low + high) / 2
+        fade = self.station.crossfade_seconds
+        if self.station.total_minutes and len(self.legs) == 1 and not self.frozen:
+            played = sum(self.length(segment) - fade for segment in self.segments[:index])
+            base = (self.station.total_minutes * 60 - fade - played) / max(1, leg.first + leg.count - index) + fade
+        # The variation of one segment is made up by the following ones.
+        last = index == leg.first + leg.count - 1
+        spread = 0 if last else min(base - low, high - base, (high - low) * 0.25)
+        varied = base + max(0.0, spread) * random.Random(f"{self.station.seed}:duration:{index}").uniform(-1, 1)
+        return float(round(min(high, max(low, varied))))
+
+    def length(self, segment: Segment) -> float:
+        return segment.leave - segment.enter if segment.leave is not None else segment.duration
+
+    # Journeys
+
+    def leg(self, number: int, first: int, count: int, start: Prompt, end: Prompt, curve=None) -> Leg:
+        curve = curve or self.station.curve
+        positions = curve_points(curve, count)
+        leg = Leg(number, first, count, self.completed(start), self.completed(end), positions)
+        self.check_tempo(leg)
+        return leg
+
+    def check_tempo(self, leg: Leg) -> None:
+        """Warn when the destination's tempo is too far for the number of segments."""
+        start = leg.start.bpm or self.learned.get("bpm")
+        if not start or not leg.end.bpm:
+            return
+        jump = largest_jump(tempo_points(start, leg.end.bpm, leg.positions))
+        # A whole BPM of rounding does not count as a wider jump.
+        if jump > MAX_TEMPO_JUMP + 1 / min(start, leg.end.bpm):
+            self.warnings.append({"code": "tempo-jump", "percent": round(jump * 100)})
+
+    @staticmethod
+    def completed(prompt: Prompt) -> Prompt:
+        """The prompt with its descriptors split, and a tempo written in words as a value."""
+        bpm = prompt.bpm
+        written = re.search(r"\b(\d{2,3})\s*bpm\b", prompt.caption, re.I)
+        if bpm is None and written and 30 <= int(written[1]) <= 300:
+            bpm = int(written[1])
+        return replace(prompt, bpm=bpm, fields=prompt.fields or descriptors.extract_fields(prompt.caption))
+
+    def destination(self, start: Prompt, number: int) -> Prompt:
+        """A style other than the current one, with a tempo within reach."""
+        rng = random.Random(f"{self.station.seed}:destination:{number}")
+        tempo = start.bpm or self.learned.get("bpm") or 100
+        genre = (start.fields.genre if start.fields else start.caption).lower()
+        choices = [p for p in DESTINATIONS if p.fields.genre not in genre]
+        if self.station.loop == "drift":
+            choices = sorted(choices, key=lambda p: abs(p.bpm / tempo - 1))[:4]
+        chosen = rng.choice(choices)
+        key = start.keyscale or self.learned.get("keyscale")
+        if key:
+            position, mode = key_position(key)
+            key = key_name(position + rng.choice((-2, -1, 1, 2)), rng.choice((mode, "major", "minor")))
+        prompt = replace(chosen, keyscale=key, fields=replace(chosen.fields))
+        return replace(prompt, caption=descriptors.compose(prompt.fields, not self.sings(prompt)))
+
+    def next_leg(self) -> Leg | None:
+        """What follows the last journey: nothing, the way back, or a new destination."""
+        last, style = self.legs[-1], self.segments[-1].prompt()
+        loop = self.station.loop
+        if loop == "none":
+            return None
+        if loop == "restart":
+            # Going back is a journey too: jumping to the start would break the station's rule.
+            forward = self.station.curve != "pingpong"
+            end = replace(last.start) if forward else last.end
+            start = replace(last.end) if forward else last.start
+            return self.leg(last.number + 1, len(self.segments) - 1, last.count, start, end)
+        end = self.destination(style, last.number + 1)
+        count = max(SHORTEST_LEG, min(last.count, 8) if loop == "drift" else last.count)
+        return self.leg(last.number + 1, len(self.segments) - 1, count, style, end)
+
+    # Segments
+
+    def extend(self, count: int) -> None:
+        """Have segments planned up to number `count` - 1, unless the journey ends before."""
+        while len(self.segments) < count:
+            index = len(self.segments)
+            if self.frozen and self.segments:
+                self.segments.append(self.held(index))
+                continue
+            leg = self.legs[-1]
+            if index >= leg.first + leg.count:
+                leg = self.next_leg()
+                if leg is None:
+                    return
+                self.legs.append(leg)
+            self.segments.append(self.write(index, leg))
+
+    def seed(self, index: int) -> int:
+        return (self.station.seed + index) % 2**32
+
+    def write(self, index: int, leg: Leg) -> Segment:
+        step = index - leg.first
+        t = leg.positions[step]
+        start, end = leg.start, leg.end
+        bpm, key, metre = self.musical(leg, step)
+        fields = descriptors.blend(start.fields, end.fields, t, self.station.seed + leg.number)
+        duration = self.duration(index, leg)
+        lyrics = self.lyrics(start, end, t, duration, fields, index)
+        instrumental = not is_sung(lyrics)
+        if t in (0.0, 1.0):
+            own = (end if t else start).caption
+            edge = descriptors.boundary_sentence(instrumental)
+            own = own.strip()
+            stop = "" if own[-1] in ".!?…" else "."
+            caption = own if edge in own else f"{own}{stop} {edge}"
+            if instrumental and "instrumental" not in own.lower():
+                caption = f"Instrumental, no vocals. {caption}"
+        else:
+            caption = descriptors.compose(fields, instrumental)
+        return Segment(
+            index=index,
+            t=round(t, 4),
+            caption=caption,
+            lyrics=lyrics[: max(0, MAX_PROMPT_CHARS - len(caption))],
+            duration=duration,
+            seed=self.seed(index),
+            bpm=bpm,
+            keyscale=key,
+            timesignature=metre,
+            fields=fields,
+            leg=leg.number,
+        )
+
+    def held(self, index: int) -> Segment:
+        """Another song in the style of the last one, while the journey is frozen."""
+        last = self.segments[-1]
+        return replace(
+            last,
+            index=index,
+            seed=self.seed(index),
+            duration=self.duration(index, self.legs[-1]),
+            frozen=True,
+            status=PLANNED,
+            session_id=None,
+            available=0.0,
+            complete=False,
+            enter=0.0,
+            leave=None,
+            gain=None,
+            error=None,
+            saved=False,
+        )
+
+    def musical(self, leg: Leg, step: int) -> tuple[int | None, str | None, int | None]:
+        """Tempo, key and metre of one segment.
+
+        Where the start gives none, the model chooses for the first segment and the journey goes
+        on from its choice. Without a value for the destination, the start's holds.
+        """
+        first, last, learned = leg.start, leg.end, self.learned
+        opening = leg.number == 0 and step == 0
+        low = first.bpm or learned.get("bpm") or (None if opening else last.bpm)
+        high = last.bpm or low
+        key = first.keyscale or learned.get("keyscale") or (None if opening else last.keyscale)
+        final = last.keyscale or key
+        metre = first.timesignature or learned.get("timesignature")
+        if leg.positions[step] >= 0.5:
+            metre = last.timesignature or metre
+        return (
+            tempo_points(low, high, leg.positions)[step] if low else None,
+            key_points(key, final, leg.positions)[step] if key else None,
+            metre,
+        )
+
+    # Lyrics
+
+    def sings(self, prompt: Prompt) -> bool:
+        return self.station.vocals != "instrumental" and is_sung(prompt.lyrics)
+
+    def wants_vocals(self, prompt: Prompt) -> bool:
+        """Whether this prompt is for a song with a voice, even if its lyrics are still to be written."""
+        if self.station.vocals == "auto":
+            return is_sung(prompt.lyrics) or bool(prompt.fields and prompt.fields.voice)
+        return self.station.vocals == "always"
+
+    def lyrics(self, start: Prompt, end: Prompt, t: float, duration: float, fields: Fields, index: int) -> str:
+        names = fields.instruments or ["Full Arrangement"]
+        lead = names[index % len(names)].title()
+        intro, outro = f"[Intro - Instrumental, {lead}]", f"[Outro - Instrumental, {lead} Fades Out]"
+        before, after = (
+            [s for s in lyric_sections(p.lyrics) if is_sung(s) and not re.match(r"\[(intro|outro)", s, re.I)]
+            if self.sings(p)
+            else []
+            for p in (start, end)
+        )
+        # Sections of the start give way one by one to sections of the destination.
+        count = max(len(before), len(after))
+        order = list(range(count))
+        random.Random(f"{self.station.seed}:lyrics").shuffle(order)
+        body, lines = [], 0
+        most = max(4, int((duration - 2 * self.station.crossfade_seconds) / SECONDS_PER_LINE))
+        for place in range(count):
+            source = after if t > 0 and (order[place] + 0.5) / count <= t else before
+            if place >= len(source):
+                continue
+            size = len(source[place].splitlines()) - 1
+            if body and lines + size > most:
+                break
+            body.append(source[place])
+            lines += size
+        if not body:
+            full = ", ".join(name.title() for name in names[:3])
+            body = [f"[Groove A - {lead}]", f"[Groove B - {full}]", "[Breakdown - Sparse]", f"[Climax - {full}]"]
+        return "\n\n".join([intro, *body, outro])
+
+    # Changes while the music plays
+
+    def replan(self) -> None:
+        """Forget every segment that is still only a plan; `extend` writes them again."""
+        while self.segments and self.segments[-1].status == PLANNED:
+            self.segments.pop()
+        while len(self.legs) > 1 and self.legs[-1].first >= len(self.segments):
+            self.legs.pop()
+
+    def remaining(self) -> int:
+        leg = self.legs[-1]
+        return max(0, leg.first + leg.count - len(self.segments))
+
+    def redirect(self, end: Prompt, curve=None, segments: int | None = None) -> None:
+        """Head for another destination from the last segment that is already being made."""
+        self.replan()
+        self.frozen = False
+        if curve is not None:
+            self.station.curve = curve
+        self.station.end = end
+        count = segments or max(SHORTEST_LEG, self.remaining())
+        if not self.segments:
+            self.legs = [self.leg(0, 0, self.total_segments(), self.station.start, end)]
+            return
+        last = self.segments[-1]
+        number = self.legs[-1].number + 1
+        self.legs.append(self.leg(number, last.index, count + 1, last.prompt(), end))
+
+    def freeze(self, value: bool) -> None:
+        """Hold the current style, or go on with the journey from it."""
+        if value == self.frozen:
+            return
+        self.replan()
+        if value:
+            self.held_count = self.remaining()
+            self.frozen = True
+            return
+        self.frozen = False
+        if self.segments:
+            last, leg = self.segments[-1], self.legs[-1]
+            if self.held_count:
+                self.legs.append(self.leg(leg.number + 1, last.index, self.held_count + 1, last.prompt(), leg.end))
+            else:
+                leg.count = len(self.segments) - leg.first
+
+    def learn(self, metadata: dict) -> None:
+        """Keep what the model chose for the first segment where the user gave no value."""
+        changed = False
+        for name in ("bpm", "keyscale", "timesignature"):
+            value = metadata.get(name)
+            if name in self.learned or value in (None, "", "N/A"):
+                continue
+            try:
+                self.learned[name] = normalize_key(str(value)) if name == "keyscale" else round(float(value))
+                changed = True
+            except ValueError:
+                continue
+        start = self.legs[-1].start
+        if changed and None in (start.bpm, start.keyscale, start.timesignature):
+            self.replan()
+            self.check_tempo(self.legs[-1])
+
+    def plan(self, limit: int = 1000) -> list[Segment]:
+        """Every segment of the first journey, for `--plan-only`."""
+        self.extend(min(limit, self.legs[0].count))
+        return self.segments
