@@ -145,18 +145,18 @@ $("redirect").onclick = () => act(async () => {
 });
 $("off").onclick = () => act(async () => { player.stop(); show(await (await api("/stop", {})).json()); });
 
-// The models are only stopped by a second press, within a few seconds of the first.
+// During a broadcast the models are only stopped by a second press, soon after the first.
 let armed = 0;
 function arm(on) {
   clearTimeout(armed);
-  armed = on ? setTimeout(() => { arm(false); $("problem").textContent = ""; }, 6000) : 0;
+  armed = on ? setTimeout(() => { arm(false); $("problem").textContent = ""; }, 15000) : 0;
   $("models").textContent = t(on ? "models-sure" : "models-off");
 }
 arm(false);
 $("models").onclick = () => {
-  if (!armed) {
+  if (!armed && state.on_air) {
     arm(true);
-    $("problem").textContent = t(state.on_air ? "models-warning" : "models-tip");
+    $("problem").textContent = t("models-warning");
     return;
   }
   arm(false);
