@@ -42,7 +42,9 @@ class Radio:
     changed nor withdrawn. Everything else stays a plan that the listener can still change.
     """
 
-    def __init__(self, station: Station, service: Service, *, writer=None, clock=time.monotonic):
+    def __init__(
+        self, station: Station, service: Service, *, writer=None, rtf: float | None = None, clock=time.monotonic
+    ):
         self.station = station
         self.service = service
         self.writer = writer
@@ -54,6 +56,7 @@ class Radio:
         self.active: Segment | None = None
         self.seen = 0
         self.heard = (0.0, 0.0)  # Seconds elapsed and seconds of audio at the last audio event.
+        self.expected_rtf = rtf
         self.speeds: deque[float] = deque(maxlen=4)
         self.attempts: dict[int, int] = {}
         self.abandoned: list[str] = []
@@ -71,7 +74,7 @@ class Radio:
 
     @property
     def rtf(self) -> float | None:
-        return sum(self.speeds) / len(self.speeds) if self.speeds else None
+        return sum(self.speeds) / len(self.speeds) if self.speeds else self.expected_rtf
 
     @property
     def finished(self) -> bool:
@@ -105,8 +108,7 @@ class Radio:
                     for segment in self.segments
                 ],
                 "legs": [
-                    {"first": leg.first, "count": leg.count, "start": leg.start.caption, "end": leg.end.caption}
-                    for leg in self.director.legs
+                    {"first": leg.first, "count": leg.count, **self.director.outlook(leg)} for leg in self.director.legs
                 ],
                 "current": self.current,
                 "position": self.position,

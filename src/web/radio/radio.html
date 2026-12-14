@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ACE Radio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23a87845'/%3E%3Cpath d='M16 4v10' stroke='%231c1611' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/radio.css">
+</head>
+<body>
+<main class="set">
+  <i class="bolt"></i><i class="bolt"></i><i class="bolt"></i><i class="bolt"></i>
+
+  <section class="glass">
+    <canvas id="spectrum" aria-hidden="true"></canvas>
+    <svg id="dial" role="img"></svg>
+    <div class="readout">
+      <div class="now">
+        <h2 id="song"></h2>
+        <p id="caption"></p>
+      </div>
+      <dl class="figures">
+        <div><dt data-t="tempo"></dt><dd id="bpm">–</dd></div>
+        <div><dt data-t="key"></dt><dd id="keyscale">–</dd></div>
+        <div><dt data-t="travelled"></dt><dd id="travelled">–</dd></div>
+      </dl>
+    </div>
+    <p id="notice" role="status"></p>
+  </section>
+
+  <section class="plate controls">
+    <div class="power">
+      <button id="play" class="knob" type="button" disabled><span class="face"></span></button>
+      <span id="play-label" aria-hidden="true"></span>
+    </div>
+    <div class="keys">
+      <button id="skip" type="button" data-t="skip" data-tip="skip-tip" disabled></button>
+      <button id="freeze" type="button" data-t="freeze" data-tip="freeze-tip" aria-pressed="false" disabled></button>
+      <button id="like" type="button" data-t="like" data-tip="like-tip" disabled></button>
+      <button id="save" type="button" data-t="save" data-tip="save-tip" disabled></button>
+    </div>
+    <label class="fader"><span data-t="volume"></span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.9"></label>
+    <h1 class="badge">ACE Radio</h1>
+  </section>
+
+  <section class="upcoming" hidden>
+    <h2 data-t="next"></h2>
+    <ol id="next"></ol>
+  </section>
+
+  <form id="editor" class="plate" autocomplete="off">
+    <div class="ends">
+      <fieldset id="start-end">
+        <legend data-t="start"></legend>
+      </fieldset>
+      <fieldset id="end-end">
+        <legend data-t="end"></legend>
+      </fieldset>
+    </div>
+
+    <div class="trip">
+      <fieldset>
+        <legend data-t="voice"></legend>
+        <div class="switch">
+          <label><input type="radio" name="vocals" value="instrumental" checked><span data-t="instrumental"></span></label>
+          <label><input type="radio" name="vocals" value="always"><span data-t="sung"></span></label>
+        </div>
+        <label class="field" id="language-field" hidden><span data-t="language"></span>
+          <select name="language">
+            <option value="gl">Galego</option><option value="es">Español</option><option value="pt">Português</option>
+            <option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option>
+            <option value="de">Deutsch</option><option value="ca">Català</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend data-t="writer"></legend>
+        <div class="switch">
+          <label><input type="radio" name="provider" value="none" checked><span data-t="own"></span></label>
+          <label><input type="radio" name="provider" value="ollama"><span>Ollama</span></label>
+          <label><input type="radio" name="provider" value="llama.cpp"><span>llama.cpp</span></label>
+        </div>
+        <label class="field" id="model-field" hidden><span data-t="model"></span><select name="model"></select></label>
+        <p class="hint" id="writer-hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend data-t="curve"></legend>
+        <div class="switch curves">
+          <label><input type="radio" name="curve" value="linear"><span><svg viewBox="0 0 40 20"><path d="M2 18 38 2"/></svg><b data-t="linear"></b></span></label>
+          <label><input type="radio" name="curve" value="ease-in-out" checked><span><svg viewBox="0 0 40 20"><path d="M2 18C20 18 20 2 38 2"/></svg><b data-t="ease"></b></span></label>
+          <label><input type="radio" name="curve" value="steps"><span><svg viewBox="0 0 40 20"><path d="M2 18h9v-5h9v-5h9V2h9"/></svg><b data-t="steps"></b></span></label>
+          <label><input type="radio" name="curve" value="pingpong"><span><svg viewBox="0 0 40 20"><path d="M2 18 20 2 38 18"/></svg><b data-t="pingpong"></b></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="row">
+        <legend data-t="journey"></legend>
+        <label class="field"><span data-t="minutes"></span><input name="minutes" type="number" min="5" max="1440" step="1" value="60" required></label>
+        <label class="field"><span data-t="after"></span>
+          <select name="loop">
+            <option value="none" data-t="loop-none"></option>
+            <option value="restart" data-t="loop-restart"></option>
+            <option value="new-destination" data-t="loop-new"></option>
+            <option value="drift" data-t="loop-drift"></option>
+          </select>
+        </label>
+        <label class="field"><span data-t="crossfade"></span><input name="crossfade" type="number" min="0" max="20" step="1" value="6" required></label>
+        <label class="field"><span data-t="seed"></span><input name="seed" type="number" min="0" max="2147483648" step="1" placeholder="–"></label>
+      </fieldset>
+    </div>
+
+    <div class="actions">
+      <button id="broadcast" type="submit" class="bronze"></button>
+      <button id="redirect" type="button" class="bronze" data-t="redirect" hidden></button>
+      <button id="off" type="button" data-t="off" hidden></button>
+      <p id="problem" role="alert"></p>
+    </div>
+  </form>
+</main>
+
+<template id="prompt">
+  <label class="field"><span data-t="sound"></span><textarea data-name="caption" rows="4" maxlength="3000" required></textarea></label>
+  <label class="field lyrics"><span data-t="lyrics"></span><textarea data-name="lyrics" rows="5" maxlength="3000"></textarea></label>
+  <div class="row">
+    <label class="field"><span data-t="tempo"></span><input data-name="bpm" type="number" min="30" max="300" step="1"></label>
+    <label class="field"><span data-t="key"></span><input data-name="keyscale" list="keys" maxlength="30"></label>
+    <label class="field"><span data-t="metre"></span>
+      <select data-name="timesignature"><option value="">–</option><option>3</option><option>4</option><option>6</option></select>
+    </label>
+  </div>
+  <details>
+    <summary data-t="parts"></summary>
+    <label class="field"><span data-t="genre"></span><input data-field="genre"></label>
+    <label class="field"><span data-t="instruments"></span><input data-field="instruments"></label>
+    <label class="field"><span data-t="mood"></span><input data-field="mood"></label>
+    <label class="field"><span data-t="production"></span><input data-field="production"></label>
+  </details>
+</template>
+<datalist id="keys"></datalist>
+<script type="module" src="/radio.js"></script>
+</body>
+</html>

@@ -31,6 +31,14 @@ analog analogue clean close-mic compressed crackle crisp delay dry echo filtered
 mixdown overdriven polished production punchy raw recording reverb reverberant saturated saturation sidechain
 sidechained spacious stereo studio tape texture textures vintage vinyl
 """.split()
+GENRES = """
+afrobeat ambient americana bachata ballad baroque bebop bluegrass blues bolero boogie bossa breakbeat celtic chillout
+chillwave chiptune classical country cumbia dancehall darkwave disco downtempo drone dub dubstep edm electro electronica
+electropop fado flamenco folk funk fusion gospel grime grunge hardcore hip-hop hiphop hop house idm indie industrial jazz
+jungle krautrock latin merengue metal metalcore minimalism motown neoclassical new-age opera orchestral pop post-rock
+psychedelia psychedelic punk r&b reggae reggaeton rock rockabilly salsa samba shoegaze ska soul swing synthpop synthwave
+tango techno trance trap trip-hop vaporwave waltz
+""".split()
 VOICES = "a-cappella baritone falsetto rap rapped rapper singer singing soprano tenor vocal vocals voice voices".split()
 TEMPO = re.compile(r"\b(\d{2,3}\s*(?:-|–|to)?\s*\d{0,3}\s*bpm|bpm|tempo|mid-tempo|uptempo|downbeat)\b", re.I)
 
@@ -68,7 +76,7 @@ LONGEST_CAPTION = 450
 
 
 def tokens(text: str) -> list[str]:
-    return re.findall(r"[\w'-]+", text.lower())
+    return re.findall(r"[\w'&-]+", text.lower())
 
 
 def translate(text: str) -> str:
@@ -101,6 +109,8 @@ def extract_fields(caption: str) -> Fields:
             if found & set(VOICES):
                 if not found & {"no", "without", "sen", "sin"}:
                     fields.voice = fields.voice or part
+            elif found & set(GENRES) and not found & (set(INSTRUMENTS) - {"acoustic"}) and not fields.genre:
+                fields.genre = part
             elif len(found) > 7:
                 loose.append(part)
             elif found & set(PRODUCTION) and not found & (set(INSTRUMENTS) - {"acoustic"}):

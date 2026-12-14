@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 import sys
 
 from .director import Director
 from .interpolate import CURVES
 from .schema import LOOPS, VOCALS, Station
+from .service import ADDRESS, Service
+
+PORT = 23790  # After the range the ACE Music service searches for a free port, 23765 to 23784.
 
 
 def text_file(path: str | None) -> str:
@@ -40,6 +44,15 @@ def parser() -> argparse.ArgumentParser:
     trip.add_argument("--crossfade", type=float, metavar="SECONDS")
     trip.add_argument("--lookahead", type=int, metavar="SEGMENTS")
     trip.add_argument("--seed", type=int)
+    words = out.add_argument_group("words")
+    words.add_argument(
+        "--llm", default="none", metavar="CHOICE", help="none, ollama:MODEL, llama.cpp:MODEL or openai:MODEL"
+    )
+    words.add_argument("--llm-address", default="", metavar="URL", help="another address of that server")
+    server = out.add_argument_group("server")
+    server.add_argument("--service", default=ADDRESS, metavar="URL", help="address of the ACE Music service")
+    server.add_argument("--port", type=int, default=PORT, help=f"port of the page (default {PORT})")
+    server.add_argument("--verbose", action="store_true")
     out.add_argument("--plan-only", action="store_true", help="print the planned segments as JSON and end")
     return out
 
@@ -73,10 +86,34 @@ def station_data(options: argparse.Namespace) -> dict:
     return {**data, **{key: value for key, value in given.items() if value is not None}}
 
 
+def serve(options: argparse.Namespace, data: dict) -> int:
+    """The page, with a station on the air already when the command line describes one."""
+    # Planning needs only the standard library; measuring audio needs the project's environment.
+    from .server import Desk, build
+
+    desk = Desk(Service(options.service), options.llm, options.llm_address)
+    server = build(desk, options.port)
+    try:
+        if data.get("start"):
+            desk.start({"station": data})
+        print(f"ACE Radio: http://127.0.0.1:{server.server_address[1]}/radio", flush=True)
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        desk.stop()
+        server.server_close()
+    return 0
+
+
 def main(arguments: list[str] | None = None) -> int:
     options = parser().parse_args(arguments)
+    logging.basicConfig(level=logging.DEBUG if options.verbose else logging.INFO, format="%(asctime)s %(message)s")
     try:
-        director = Director(Station.parse(station_data(options)))
+        data = station_data(options)
+        if not options.plan_only:
+            return serve(options, data)
+        director = Director(Station.parse(data))
     except (ValueError, OSError) as error:
         print(f"radio: {error}", file=sys.stderr)
         return 2

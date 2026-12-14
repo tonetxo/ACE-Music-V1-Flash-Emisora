@@ -255,25 +255,34 @@ class Director:
         )
 
     def musical(self, leg: Leg, step: int) -> tuple[int | None, str | None, int | None]:
-        """Tempo, key and metre of one segment.
+        return tuple(values[step] for values in self.course(leg, opening=leg.number == 0 and step == 0))
+
+    def course(self, leg: Leg, opening: bool = False) -> tuple[list, list, list]:
+        """Tempo, key and metre of every segment of a journey.
 
         Where the start gives none, the model chooses for the first segment and the journey goes
         on from its choice. Without a value for the destination, the start's holds.
         """
-        first, last, learned = leg.start, leg.end, self.learned
-        opening = leg.number == 0 and step == 0
+        first, last, learned, positions = leg.start, leg.end, self.learned, leg.positions
         low = first.bpm or learned.get("bpm") or (None if opening else last.bpm)
-        high = last.bpm or low
         key = first.keyscale or learned.get("keyscale") or (None if opening else last.keyscale)
-        final = last.keyscale or key
         metre = first.timesignature or learned.get("timesignature")
-        if leg.positions[step] >= 0.5:
-            metre = last.timesignature or metre
         return (
-            tempo_points(low, high, leg.positions)[step] if low else None,
-            key_points(key, final, leg.positions)[step] if key else None,
-            metre,
+            tempo_points(low, last.bpm or low, positions) if low else [None] * leg.count,
+            key_points(key, last.keyscale or key, positions) if key else [None] * leg.count,
+            [(last.timesignature or metre) if t >= 0.5 else metre for t in positions],
         )
+
+    def outlook(self, leg: Leg) -> dict:
+        """Names of both ends, and the tempo and key of every segment, for the page's dial."""
+        tempos, keys, _ = self.course(leg)
+        return {
+            "start": leg.start.fields.genre,
+            "end": leg.end.fields.genre,
+            "positions": leg.positions,
+            "bpm": tempos,
+            "keyscale": keys,
+        }
 
     # Lyrics
 
