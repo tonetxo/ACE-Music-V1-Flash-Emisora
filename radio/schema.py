@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import math
 
-from .interpolate import CURVES, normalize_key
+from .interpolate import CURVES, normalize_key, parse_keys
 
 MAX_PROMPT_CHARS = 4096
 VOCALS = ("auto", "instrumental", "always")
@@ -115,6 +115,8 @@ class Station:
     lookahead_segments: int = 2
     loop: str = "none"
     seed: int = 0
+    # The listener's own keys, in order. They replace the way from the start's key to the destination's.
+    keys: list[str] = field(default_factory=list)
 
     @classmethod
     def parse(cls, data: dict) -> "Station":
@@ -164,6 +166,7 @@ class Station:
             lookahead_segments=number(data.get("lookahead_segments"), "lookahead_segments", 1, 5, integer=True) or 2,
             loop=loop,
             seed=0 if seed is None else seed,
+            keys=parse_keys(data.get("keys")),
         )
 
     def to_dict(self) -> dict:

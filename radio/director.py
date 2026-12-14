@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import random
 import re
 
@@ -15,6 +15,7 @@ from .interpolate import (
     key_position,
     largest_jump,
     normalize_key,
+    spread,
     tempo_points,
 )
 from .schema import DIRECTOR, LISTENER, MAX_PROMPT_CHARS, PLANNED, Fields, Prompt, Segment, Station
@@ -57,6 +58,12 @@ class Leg:
     start: Prompt
     end: Prompt
     positions: list[float]
+    keys: list[str] = field(default_factory=list)  # The listener's sequence for this journey, if any.
+
+    @property
+    def free(self) -> int:
+        """Segments whose key is still open: a later journey begins at a song that already has one."""
+        return self.count - (1 if self.number else 0)
 
 
 def lyric_sections(lyrics: str) -> list[str]:
@@ -90,7 +97,7 @@ class Director:
         self.held_count = 0  # Segments of the journey left when it was frozen.
         self.learned: dict = {}  # Tempo, key and metre the model chose when the user gave none.
         end = station.end or self.destination(station.start, 0)
-        self.legs = [self.leg(0, 0, self.total_segments(), station.start, end)]
+        self.legs = [self.leg(0, 0, self.total_segments(), station.start, end, keys=station.keys)]
         if any(self.wants_vocals(leg) and not self.sings(leg) for leg in (self.legs[0].start, self.legs[0].end)):
             self.warnings.append({"code": "lyrics-needed"})
 
@@ -125,11 +132,15 @@ class Director:
 
     # Journeys
 
-    def leg(self, number: int, first: int, count: int, start: Prompt, end: Prompt, curve=None) -> Leg:
+    def leg(self, number: int, first: int, count: int, start: Prompt, end: Prompt, curve=None, keys=()) -> Leg:
         curve = curve or self.station.curve
         positions = curve_points(curve, count)
-        leg = Leg(number, first, count, self.completed(start), self.completed(end), positions)
+        leg = Leg(number, first, count, self.completed(start), self.completed(end), positions, list(keys))
+        # What was said of an earlier journey no longer holds.
+        self.warnings = [warning for warning in self.warnings if warning["code"] not in ("tempo-jump", "keys-left")]
         self.check_tempo(leg)
+        if len(leg.keys) > leg.free:
+            self.warnings.append({"code": "keys-left", "keys": len(leg.keys), "songs": leg.free})
         return leg
 
     def check_tempo(self, leg: Leg) -> None:
@@ -178,7 +189,13 @@ class Director:
             forward = self.station.curve != "pingpong"
             end = replace(last.start) if forward else last.end
             start = replace(last.end) if forward else last.start
-            return self.leg(last.number + 1, len(self.segments) - 1, last.count, start, end)
+            count, keys = last.count, last.keys
+            if keys:
+                *before, now = self.course(last)[1]
+                start = replace(start, keyscale=now)
+                # The same keys backwards, after the one that sounds now; a ping-pong plays them again.
+                keys, count = (before[::-1], count) if forward else (keys, last.free + 1)
+            return self.leg(last.number + 1, len(self.segments) - 1, count, start, end, keys=keys)
         end = self.destination(style, last.number + 1)
         count = max(SHORTEST_LEG, min(last.count, 8) if loop == "drift" else last.count)
         return self.leg(last.number + 1, len(self.segments) - 1, count, style, end)
@@ -293,9 +310,12 @@ class Director:
         low = first.bpm or learned.get("bpm") or (None if opening else last.bpm)
         key = first.keyscale or learned.get("keyscale") or (None if opening else last.keyscale)
         metre = first.timesignature or learned.get("timesignature")
+        keys = key_points(key, last.keyscale or key, positions) if key else [None] * leg.count
+        if leg.keys:
+            keys = keys[: leg.count - leg.free] + spread(leg.keys, leg.free)
         return (
             tempo_points(low, last.bpm or low, positions) if low else [None] * leg.count,
-            key_points(key, last.keyscale or key, positions) if key else [None] * leg.count,
+            keys,
             [(last.timesignature or metre) if t >= 0.5 else metre for t in positions],
         )
 
@@ -371,20 +391,20 @@ class Director:
         leg = self.legs[-1]
         return max(0, leg.first + leg.count - len(self.segments))
 
-    def redirect(self, end: Prompt, curve=None, segments: int | None = None) -> None:
+    def redirect(self, end: Prompt, curve=None, segments: int | None = None, keys=()) -> None:
         """Head for another destination from the last segment that is already being made."""
         self.replan()
         self.frozen = False
         if curve is not None:
             self.station.curve = curve
-        self.station.end = end
+        self.station.end, self.station.keys = end, list(keys)
         count = segments or max(SHORTEST_LEG, self.remaining())
         if not self.segments:
-            self.legs = [self.leg(0, 0, self.total_segments(), self.station.start, end)]
+            self.legs = [self.leg(0, 0, self.total_segments(), self.station.start, end, keys=keys)]
             return
         last = self.segments[-1]
         number = self.legs[-1].number + 1
-        self.legs.append(self.leg(number, last.index, count + 1, last.prompt(), end))
+        self.legs.append(self.leg(number, last.index, count + 1, last.prompt(), end, keys=keys))
 
     def freeze(self, value: bool) -> None:
         """Hold the current style, or go on with the journey from it."""
@@ -399,7 +419,9 @@ class Director:
         if self.segments:
             last, leg = self.segments[-1], self.legs[-1]
             if self.held_count:
-                self.legs.append(self.leg(leg.number + 1, last.index, self.held_count + 1, last.prompt(), leg.end))
+                keys = self.course(leg)[1][-self.held_count :] if leg.keys else ()
+                count = self.held_count + 1
+                self.legs.append(self.leg(leg.number + 1, last.index, count, last.prompt(), leg.end, keys=keys))
             else:
                 leg.count = len(self.segments) - leg.first
 

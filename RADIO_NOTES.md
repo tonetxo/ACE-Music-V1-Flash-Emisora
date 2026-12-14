@@ -114,3 +114,7 @@ citó casi literalmente y repitió el estribillo cuatro veces.
 
 `acemusic service start` ejecutado dentro del repositorio usa su `.venv`, que no trae vLLM, y falla al cargar
 los modelos. `radio/start.sh` lo arranca desde la carpeta personal.
+
+Secuencia de tonos (2026-12-14): `keys` en la estación y en `destination`, `--keys` en la línea de órdenes. Sustituye
+al camino por el círculo de quintas y se reparte a partes iguales por canciones, sin seguir la curva. Comprobada
+con las pruebas y en el navegador con canciones ya hechas; falta una emisión real con ella.

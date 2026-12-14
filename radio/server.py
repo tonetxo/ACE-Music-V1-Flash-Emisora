@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import llm
 from .descriptors import extract_fields
 from .export import export, exportable
-from .interpolate import CURVES
+from .interpolate import CURVES, parse_keys
 from .scheduler import Radio
 from .schema import Prompt, Station, custom_curve, number
 from .service import RATE, Service, ServiceError
@@ -165,7 +165,7 @@ class Desk:
             if curve is not None and curve not in CURVES:
                 curve = custom_curve(curve)
             count = number(data.get("segments"), "segments", 2, 1000, integer=True)
-            radio.redirect(Prompt.parse(data.get("end"), "end"), curve, count)
+            radio.redirect(Prompt.parse(data.get("end"), "end"), curve, count, parse_keys(data.get("keys")))
         elif action == "like":
             radio.like(self.index(radio, data))
         elif action == "freeze":

@@ -159,9 +159,9 @@ class Radio:
                 segment.status = PLAYING
             self.position = max(0.0, float(seconds))
 
-    def redirect(self, end: Prompt, curve=None, segments: int | None = None) -> None:
+    def redirect(self, end: Prompt, curve=None, segments: int | None = None, keys=()) -> None:
         with self.lock:
-            self.director.redirect(end, curve, segments)
+            self.director.redirect(end, curve, segments, keys)
             self.refill()
 
     def like(self, index: int) -> None:

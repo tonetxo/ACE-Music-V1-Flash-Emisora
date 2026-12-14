@@ -39,6 +39,7 @@ def parser() -> argparse.ArgumentParser:
     trip.add_argument("--segments", type=int, help="number of songs, instead of --minutes")
     trip.add_argument("--segment-seconds", type=float, nargs=2, metavar=("MIN", "MAX"))
     trip.add_argument("--curve", choices=CURVES)
+    trip.add_argument("--keys", metavar="SEQUENCE", help='your own keys in order, such as "Am, F, C, G"')
     trip.add_argument("--loop", choices=LOOPS)
     trip.add_argument("--vocals", choices=VOCALS)
     trip.add_argument("--instrumental", action="store_true", help="same as --vocals instrumental")
@@ -82,6 +83,7 @@ def station_data(options: argparse.Namespace) -> dict:
         "segments": options.segments,
         "segment_seconds": options.segment_seconds,
         "curve": options.curve,
+        "keys": options.keys,
         "loop": options.loop,
         "vocals": "instrumental" if options.instrumental else options.vocals,
         "language": options.language,

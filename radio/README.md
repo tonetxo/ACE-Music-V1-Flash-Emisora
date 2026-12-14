@@ -17,6 +17,9 @@ Ctrl+C ends the page; the models go on until `acemusic service stop` or **Stop t
 The dial is the journey: one lamp per song, its tempo above and its key below. Songs that are ready, being
 written or left out look different, and the needle shows where the music is.
 
+- **Sequence of keys** takes your own, such as `Am, F, C, G`, and spreads them evenly over the songs, in place of
+  the keys of both ends. Without it the radio goes round the circle of fifths, one neighbouring key at a time.
+  **Change the destination** begins the sequence in the form; going back to the start plays it backwards.
 - **Freeze** holds the current style; **More like this** makes it the destination; **Change the
   destination** takes the one in the form. Songs already made are still played, so a change is heard after
   the lookahead, two songs by default.

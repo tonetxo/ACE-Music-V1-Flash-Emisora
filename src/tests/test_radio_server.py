@@ -107,6 +107,9 @@ class Server(unittest.TestCase):
         self.assertTrue(self.ask("/api/radio/freeze", {"frozen": True})[1]["frozen"])
         state = self.ask("/api/radio/destination", {"end": {"caption": "Bossa nova, nylon guitar", "bpm": 90}})[1]
         self.assertEqual((state["frozen"], state["legs"][-1]["bpm"][-1]), (False, 90))
+        going = {"end": {"caption": "Bossa nova"}, "keys": "Em, G"}
+        self.assertEqual(self.ask("/api/radio/destination", going)[1]["legs"][-1]["keyscale"][-1], "G major")
+        self.assertEqual(self.ask("/api/radio/destination", {**going, "keys": "Em, H"})[0], 400)
         self.assertEqual(self.ask("/api/radio/like", {"index": 0})[1]["legs"][-1]["bpm"][-1], 72)
         self.assertFalse(self.ask("/api/radio/stop", {})[1]["on_air"])
 

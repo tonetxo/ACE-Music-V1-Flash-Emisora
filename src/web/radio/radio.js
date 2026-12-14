@@ -53,7 +53,7 @@ function readForm() {
   const choice = name => form.elements[name].value;
   return {
     start: readPrompt("start"), end: readPrompt("end"), vocals: choice("vocals"), language: choice("language"), provider: choice("provider"),
-    model: choice("model"), curve: choice("curve"), minutes: choice("minutes"), shortest: choice("shortest"), longest: choice("longest"), loop: choice("loop"), crossfade: choice("crossfade"), seed: choice("seed"),
+    model: choice("model"), curve: choice("curve"), minutes: choice("minutes"), shortest: choice("shortest"), longest: choice("longest"), loop: choice("loop"), crossfade: choice("crossfade"), seed: choice("seed"), sequence: choice("sequence").trim(),
   };
 }
 function fillForm(values) {
@@ -70,6 +70,8 @@ function showForm() {
   // Only a language model can write about a theme.
   for (const field of form.querySelectorAll(".theme")) field.hidden = !sung || provider === "none";
   $("end-end").disabled = form.elements.loop.value === "drift";
+  // A sequence takes the place of the keys of both ends.
+  for (const end of ["start", "end"]) part(end, "keyscale").disabled = Boolean(form.elements.sequence.value.trim());
   const server = models.find(entry => entry.id === provider);
   $("model-field").hidden = !server?.models.length;
   const model = server?.models.find(entry => entry.name === form.elements.model.value);
@@ -92,7 +94,7 @@ async function loadModels() {
 function station(values) {
   return {
     start: values.start, end: values.loop === "drift" ? null : values.end, vocals: values.vocals, language: values.language,
-    total_minutes: values.minutes, segment_seconds: [values.shortest, values.longest].sort((a, b) => a - b), curve: values.curve, loop: values.loop, crossfade_seconds: values.crossfade,
+    total_minutes: values.minutes, segment_seconds: [values.shortest, values.longest].sort((a, b) => a - b), curve: values.curve, loop: values.loop, keys: values.sequence, crossfade_seconds: values.crossfade,
     seed: values.seed === "" ? Math.floor(Math.random() * 2 ** 31) : values.seed,
   };
 }
@@ -112,9 +114,13 @@ for (const end of ["start", "end"]) $(`${end}-end`).querySelector("details").add
   const fields = await (await api("/fields", {caption: part(end, "caption").value})).json();
   for (const name of FIELDS) part(end, name).value = [fields[name]].flat().join(", ");
 });
+function explain(message) {
+  const key = message.match(/Unknown key: (.*)\. Write it like/)?.[1];
+  return key ? t("unknown-key", {key}) : t(message);
+}
 async function act(work) {
   $("problem").textContent = "";
-  try { await work(); } catch (error) { $("problem").textContent = t(error.message); }
+  try { await work(); } catch (error) { $("problem").textContent = explain(error.message); }
 }
 form.addEventListener("submit", event => {
   event.preventDefault();
@@ -135,7 +141,7 @@ form.addEventListener("submit", event => {
 $("redirect").onclick = () => act(async () => {
   if (!form.reportValidity()) return;
   const values = readForm();
-  show(await (await api("/destination", {end: values.end, curve: values.curve})).json());
+  show(await (await api("/destination", {end: values.end, curve: values.curve, keys: values.sequence})).json());
 });
 $("off").onclick = () => act(async () => { player.stop(); show(await (await api("/stop", {})).json()); });
 
@@ -203,6 +209,10 @@ function showDial() {
     const nodes = [drawn("defs", {})];
     nodes[0].innerHTML = '<pattern id="writing" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3.5" height="7" fill="#a87845"/></pattern>';
     const every = Math.ceil(64 / step);
+    const names = Array.from({length: count}, (_, i) => value("keyscale", i));
+    // Where the keys change too often for their names, they are written short: "Am" for "A minor".
+    const changes = names.flatMap((name, i) => name && name !== names[i - 1] ? [i] : []);
+    const short = changes.some((at, i) => i && (at - changes[i - 1]) * step < 84), room = short ? 36 : 84;
     let shown = "", free = 0;
     for (let i = 0; i < count; i++) {
       const x = i * step, centre = x + step / 2, segment = state.segments?.[first + i];
@@ -211,10 +221,10 @@ function showDial() {
       const bpm = value("bpm", i);
       if (i % every === 0 && bpm) nodes.push(drawn("text", {x: centre, y: 15}, bpm));
       nodes.push(drawn("rect", {class: `lamp ${segment?.status ?? ""}`, x: x + 2, y: lampTop, width: Math.max(1, step - 4), height: lampHeight, rx: 1.5}));
-      const name = value("keyscale", i);
+      const name = names[i];
       if (name && name !== shown && centre >= free) {
-        nodes.push(drawn("text", {class: "key", x: Math.min(width - 34, Math.max(34, centre)), y: 84}, name));
-        shown = name; free = centre + 84;
+        nodes.push(drawn("text", {class: "key", x: Math.min(width - room * .4, Math.max(room * .4, centre)), y: 84}, short ? name.replace(" minor", "m").replace(" major", "") : name));
+        shown = name; free = centre + room;
       }
     }
     nodes.push(drawn("line", {class: "needle", x1: 0, x2: 0, y1: 4, y2: lampTop + lampHeight + 6}));

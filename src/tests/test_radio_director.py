@@ -8,7 +8,16 @@ from contextlib import redirect_stdout
 from radio import descriptors
 from radio.__main__ import main
 from radio.director import Director, is_sung
-from radio.interpolate import curve_points, key_path, key_points, largest_jump, normalize_key, tempo_points
+from radio.interpolate import (
+    curve_points,
+    key_path,
+    key_points,
+    largest_jump,
+    normalize_key,
+    parse_keys,
+    spread,
+    tempo_points,
+)
 from radio.schema import DONE, PLAYING, Prompt, Station
 
 START = {
@@ -78,6 +87,79 @@ class Music(unittest.TestCase):
         keys = key_points("D minor", "A major", curve_points("steps", 20))
         self.assertEqual((keys[0], keys[-1]), ("D minor", "A major"))
         self.assertTrue(all(abs(path.index(b) - path.index(a)) <= 1 for a, b in zip(keys, keys[1:])), keys)
+
+
+class Sequence(unittest.TestCase):
+    """The listener's own keys."""
+
+    def keys(self, director):
+        return [segment.keyscale for segment in director.segments]
+
+    def test_sequences_are_read_however_they_are_written(self):
+        wanted = ["A minor", "F major", "C major", "G major"]
+        for text in (
+            "Am, F, C, G",
+            "Am F C G",
+            "Am-F-C-G",
+            "Am → F → C → G",
+            "la menor, fa maior, do, sol",
+            "A minor F major C G\n",
+        ):
+            self.assertEqual(parse_keys(text), wanted, text)
+        self.assertEqual(parse_keys("si bemol menor fa# maior"), ["B♭ minor", "F# major"])
+        self.assertEqual(parse_keys("B-flat minor, A B"), ["B♭ minor", "A major", "B major"])
+        self.assertEqual((parse_keys(None), parse_keys(" "), parse_keys(["Bbm"])), ([], [], ["B♭ minor"]))
+        for wrong in ("Am, H", "Am F X", 5, [None]):
+            with self.assertRaises(ValueError, msg=wrong):
+                parse_keys(wrong)
+
+    def test_each_key_holds_for_an_equal_share(self):
+        self.assertEqual(spread(["a", "b", "c"], 7), ["a", "a", "a", "b", "b", "c", "c"])
+        self.assertEqual(spread(["a", "b", "c"], 2), ["a", "b"])
+        director = Director(station(segments=8, keys="Am, F, C, G"))
+        self.assertEqual(
+            [s.keyscale for s in director.plan()],
+            [k for k in ("A minor", "F major", "C major", "G major") for _ in "12"],
+        )
+        self.assertNotIn("keys-left", [w["code"] for w in director.warnings])
+
+    def test_too_many_keys_are_told_and_the_warning_goes_with_its_journey(self):
+        director = Director(station(segments=2, keys="Am, F, C"))
+        self.assertIn({"code": "keys-left", "keys": 3, "songs": 2}, director.warnings)
+        director.redirect(Prompt.parse(END, "end"), segments=5, keys=["D minor"])
+        self.assertNotIn("keys-left", [w["code"] for w in director.warnings])
+
+    def test_the_way_back_takes_the_keys_backwards(self):
+        director = Director(station(segments=4, loop="restart", keys="Am, F, C, G"))
+        director.extend(10)
+        self.assertEqual([k[0] for k in self.keys(director)], list("AFCGCFAFCG"))
+        again = Director(station(segments=4, loop="restart", curve="pingpong", keys="Am, F, C, G"))
+        again.extend(12)
+        self.assertEqual([k[0] for k in self.keys(again)], list("AFCG" * 3))
+        self.assertNotIn("keys-left", [w["code"] for w in director.warnings + again.warnings])
+
+    def test_a_new_destination_begins_its_own_sequence(self):
+        director = Director(station(segments=8, keys="Am, F"))
+        director.extend(3)
+        for segment in director.segments:
+            segment.status = DONE
+        director.redirect(Prompt.parse(END, "end"), segments=4, keys=["E minor", "D major"])
+        director.extend(50)
+        self.assertEqual([k[0] for k in self.keys(director)], list("AAAEEDD"))
+        self.assertEqual(director.station.to_dict()["keys"], ["E minor", "D major"])
+
+    def test_the_sequence_goes_on_after_freezing(self):
+        director = Director(station(segments=8, keys="Am, F, C, G"))
+        director.extend(3)
+        for segment in director.segments:
+            segment.status = DONE
+        director.freeze(True)
+        director.extend(5)
+        for segment in director.segments:
+            segment.status = DONE
+        director.freeze(False)
+        director.extend(50)
+        self.assertEqual([k[0] for k in self.keys(director)], list("AAFFFFCCGG"))
 
 
 class Captions(unittest.TestCase):

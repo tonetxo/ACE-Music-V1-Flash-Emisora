@@ -69,6 +69,38 @@ def normalize_key(text: str) -> str:
     return key_name(position, mode)
 
 
+def parse_keys(value) -> list[str]:
+    """The keys of a sequence, from a list or from text: "Am, F, C", "Am → F → C" or "la menor fa maior"."""
+    if isinstance(value, (list, tuple)):
+        return [normalize_key(str(key)) for key in value]
+    if value is not None and not isinstance(value, str):
+        raise ValueError("keys must be a text or a list")
+    # A hyphen inside a name ("B-flat") does not separate two keys.
+    text = re.sub(r"-(?=(?:flat|sharp|maj|min|mai|may|men)[a-z]*\b)", " ", value or "", flags=re.I)
+    keys = []
+    for part in re.split(r"[,;|/\n→>–—-]+", text):
+        words = part.split()
+        while words:
+            # "si bemol menor" is one key, but in "A B" the second letter is another one.
+            sizes = [
+                size for size in (3, 2, 1) if size <= len(words) and not re.search(r" [A-G]\b", " ".join(words[:size]))
+            ]
+            for size in sizes:
+                try:
+                    keys.append(normalize_key(" ".join(words[:size])))
+                    break
+                except ValueError:
+                    if size == 1:
+                        raise
+            words = words[size:]
+    return keys
+
+
+def spread(keys: list[str], count: int) -> list[str]:
+    """A key for each of `count` songs: each one of the sequence holds for an equal share of them."""
+    return keys[:count] if len(keys) >= count else [keys[index * len(keys) // count] for index in range(count)]
+
+
 def key_name(position: int, mode: str) -> str:
     return f"{(MAJOR if mode == 'major' else MINOR)[position % 12]} {mode}"
 
