@@ -330,7 +330,13 @@ class Radio:
     def follow(self, segment: Segment) -> None:
         """Read what the service reports about the song being written."""
         while True:
-            page = self.service.events(segment.session_id, self.seen)
+            try:
+                page = self.service.events(segment.session_id, self.seen)
+            except ServiceError as error:
+                # A song that waits behind another has no file of events yet, and the service says so.
+                if self.seen == 0 and "(os error 2)" in str(error):
+                    return
+                raise
             with self.lock:
                 for event in page["events"]:
                     self.seen = event["seq"]

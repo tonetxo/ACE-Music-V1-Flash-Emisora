@@ -69,7 +69,7 @@ class SimulatedService:
         self.check()
         song = self.songs[session]
         if self.now < song["begins"]:
-            return {"status": "queued", "events": []}
+            raise ServiceError("No such file or directory (os error 2)")  # As the real one answers.
         events = [{"event": "status", "status": "running"}]
         asked = song["request"]
         plan = {"bpm": asked.get("bpm", 90), "keyscale": asked.get("keyscale", "E minor"), "timesignature": "4"}
@@ -338,6 +338,20 @@ class RealService(unittest.TestCase):
         self.assertTrue(listing[-1]["title"].startswith("Radio 01 · "))
         radio.save(0)
         self.assertEqual(self.service.call(f"/api/sessions/{first.session_id}")["song"]["rating"], 1)
+
+    def test_a_song_that_waits_behind_another_is_no_error(self):
+        for number in range(3):  # Another station's songs, still in the queue.
+            self.service.create({"caption": "Solo piano", "duration": 120, "seed": 105 + number, "abc": False})
+        radio = Radio(station(segments=2, segment_seconds=[20, 30], crossfade_seconds=2, seed=105), self.service)
+        errors = set()
+
+        def work():
+            radio.step()
+            errors.add(radio.service_error)
+            return radio.segments[0].complete
+
+        self.wait(work)
+        self.assertEqual(errors, {None})
 
     def test_the_service_ends_in_the_middle_of_a_song(self):
         desk = Desk(self.service)
