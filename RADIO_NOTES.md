@@ -61,3 +61,15 @@ Modelos de lenguaje, una petición de caption y letra con ACE Music cargado:
 | Ollama, Qwen3.5-9B en CPU | 65,6 s | Respuesta válida, pero en español; es anterior a pedir el idioma por su nombre y no se ha repetido |
 
 Los modelos de Ollama en la nube no se han probado.
+
+Emisión de 31 minutos en la página (Chrome sin ventana, 2026-12-14): 11 instrumentales de 72 a 122 BPM,
+fundidos de 6 s, sin modelo de lenguaje.
+
+- Primer sonido antes de 25 s. RTF de 2,92 al principio y 2,81 al final.
+- Ningún silencio de más de 0,5 s entre canciones ni dentro de ellas. El tramo más largo por debajo de
+  −54 dB duró 0,36 s y cae en un pasaje muy suave de la segunda canción, no en un fundido.
+- Exportar esa sesión a FLAC tardó 51 s: 1859 s de audio, 346 MB, pico de 0,93. La etiqueta `WORKFLOW`,
+  leída con ffprobe, es idéntica al `.json`.
+
+El servidor de esa emisión era anterior a dos cambios menores: el vocabulario de géneros y recordar el RTF
+de la emisora anterior.
