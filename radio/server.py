@@ -40,8 +40,7 @@ PAGES = {
     "/radio.js": "radio/radio.js",
     "/radio-player.js": "radio/player.js",
     "/radio-text.js": "radio/text.js",
-    # The service page's own audio worklet plays each deck.
-    "/worklet.js": "worklet.js",
+    "/radio-worklet.js": "radio/worklet.js",
     "/fonts/michroma.woff2": "radio/fonts/michroma.woff2",
     "/fonts/archivo-narrow-400.woff2": "radio/fonts/archivo-narrow-400.woff2",
     "/fonts/archivo-narrow-600.woff2": "radio/fonts/archivo-narrow-600.woff2",

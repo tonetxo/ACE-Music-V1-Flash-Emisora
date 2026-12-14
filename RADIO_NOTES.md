@@ -24,7 +24,16 @@ contradice al código, manda el código.
 - **Modo instrumental**: quita la voz del caption aunque las descripciones la mencionen y rechaza los
   textos del modelo de lenguaje que hablen de una voz.
 - **`loop: restart` vuelve a la salida viajando**, no de golpe: es un tramo más, en sentido contrario.
-- **El fundido no se alinea al compás** (§4.5). Se conoce el bpm, pero no dónde cae el primer tiempo.
+- **El fundido se alinea al compás** (§4.5, `radio/beats.py`). Al terminar cada canción se buscan su tempo
+  exacto y su primer tiempo, partiendo del bpm del plan. Dos primeros tiempos coinciden en el centro del
+  fundido, que dura compases enteros. La página y la exportación usan el mismo cálculo.
+- **Cuanto más distintos los tempos, más corto el fundido**, hasta un compás: la velocidad de las canciones
+  no se cambia, así que sus golpes solo coinciden cerca del centro. Un viaje más largo, con saltos de
+  tempo menores, conserva los fundidos largos.
+- **Sin un golpe claro no se alinea nada** y el fundido es el de siempre. Tampoco si la siguiente canción
+  aún se está escribiendo cuando llega el momento.
+- **La radio tiene su propio worklet** (`src/web/radio/worklet.js`): el del servicio no permite empezar en un
+  instante dado, y cambiarlo tocaría el programa Rust.
 - **El modelo de lenguaje escribe caption y letra, nada más.** Ollama se usa por su API propia con
   `num_gpu: 0`, para no quitarle memoria a ACE; llama.cpp, por la compatible con OpenAI. Si tarda
   demasiado o responde algo inservible dos veces, se usa el texto del director.
@@ -73,3 +82,15 @@ fundidos de 6 s, sin modelo de lenguaje.
 
 El servidor de esa emisión era anterior a dos cambios menores: el vocabulario de géneros y recordar el RTF
 de la emisora anterior.
+
+Alineación, con las 11 canciones de esa emisión (72 a 122 BPM):
+
+- Analizadas por mitades, las dos mitades dan el mismo compás que la canción entera en todas, salvo el
+  final de una ambiental. El bpm real se aparta hasta un 2 % del pedido. El análisis tarda unos 0,3 s.
+- Los ataques caen a entre 0 y 9 ms de la cuadrícula en los 20 s del principio y del final; 25 ms en la
+  peor de las que tienen un golpe claro. La ambiental se desvía más (33 y 70 ms), con pocos ataques.
+- Que el tiempo elegido sea el primero del compás se apoya en los graves y en los cambios de armonía; no
+  hay una referencia externa con la que compararlo.
+- En Chrome, grabando la mezcla, cuatro fundidos empezaron a menos de una muestra de lo calculado, y un salto
+  cayó en el compás con 0,01 ms de error. Esta prueba sirvió las canciones ya hechas, sin generar.
+- Con fundidos de 6 s, los diez de esa emisión quedan entre 2,2 y 6,7 s.

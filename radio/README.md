@@ -21,6 +21,8 @@ written or left out look different, and the needle shows where the music is.
 - **Who writes the words**: the radio's own rules, Ollama or llama.cpp. The list says where each model
   runs. Cloud models of Ollama receive your texts. The radio still decides tempo, key and length, and uses
   its own words when the model is too slow or answers with something unusable.
+- **Crossfades** meet on a downbeat and last whole bars, as near the length asked for as the two tempos
+  allow: the further apart they are, the shorter the fade. Skip waits for the next bar.
 - **Export** writes the finished songs to `~/.local/share/acemusic/radio/` as one FLAC, with `.cue` and
   `.json`. The FLAC's `WORKFLOW` tag holds the station and every prompt and seed.
 
@@ -46,6 +48,7 @@ OpenAI-compatible server; a key, if it needs one, is read from `ACE_RADIO_LLM_KE
 | `schema.py` | The station the listener asks for and the segments the director writes |
 | `interpolate.py`, `descriptors.py`, `director.py` | Tempo, key, descriptors and lyrics along the journey; no network, no models |
 | `service.py`, `scheduler.py`, `audio.py` | Requests to the ACE Music service, the queue ahead of the playback, where each song's sound begins and ends |
+| `beats.py` | The bars of each song and the crossfade that joins two of them |
 | `llm.py` | Captions and lyrics by a language model |
 | `server.py`, `../src/web/radio/` | The page and its API. The service itself is not changed |
 | `export.py` | The set as a file |

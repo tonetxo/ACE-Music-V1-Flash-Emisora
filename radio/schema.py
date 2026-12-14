@@ -202,6 +202,9 @@ class Segment:
     enter: float = 0.0
     leave: float | None = None
     gain: float | None = None
+    # Seconds of a bar and of the first downbeat, for a finished song with a clear beat.
+    bar: float | None = None
+    downbeat: float | None = None
     error: str | None = None
     saved: bool = False
 

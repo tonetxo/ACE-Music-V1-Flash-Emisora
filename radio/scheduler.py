@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import asdict
 import logging
 import threading
 import time
 
-from . import audio
+from . import audio, beats
 from .director import RETRY_SEED, Director
 from .interpolate import normalize_key
 from .schema import DONE, FAILED, GENERATING, PLANNED, PLAYING, QUEUED, READY, Prompt, Segment, Station
@@ -92,6 +93,13 @@ class Radio:
                 left += (segment.leave if segment.complete else segment.available) - segment.enter
         return left
 
+    def joint(self, segment: Segment) -> dict | None:
+        """How this song gives way to the next one, once both are finished."""
+        following = next((s for s in self.segments[segment.index + 1 :] if s.status != FAILED), None)
+        if not segment.complete or segment.status == FAILED or not following or not following.complete:
+            return None
+        return asdict(beats.joint(segment, following, self.station.crossfade_seconds))
+
     def snapshot(self) -> dict:
         with self.lock:
             warnings = list(self.director.warnings)
@@ -104,7 +112,11 @@ class Radio:
             return {
                 "station": self.station.to_dict(),
                 "segments": [
-                    {**segment.to_dict(), "playable": segment.status != FAILED and self.playable(segment)}
+                    {
+                        **segment.to_dict(),
+                        "playable": segment.status != FAILED and self.playable(segment),
+                        "joint": self.joint(segment),
+                    }
                     for segment in self.segments
                 ],
                 "legs": [
@@ -314,7 +326,9 @@ class Radio:
 
     def complete(self, segment: Segment) -> None:
         samples = round(segment.available * RATE)
-        found = audio.measure(audio.decode(self.service.pcm(segment.session_id, 0, samples)))
+        pcm = audio.decode(self.service.pcm(segment.session_id, 0, samples))
+        found = audio.measure(pcm)
+        bars = beats.find_bars(pcm, segment.bpm, segment.timesignature)
         elapsed, seconds = self.heard
         with self.lock:
             heard = found.leave - found.enter
@@ -328,6 +342,8 @@ class Radio:
             if segment.gain is None or segment.status != PLAYING:
                 segment.enter, segment.gain = found.enter, found.gain
             segment.leave = max(found.leave, segment.enter)
+            if bars:
+                segment.bar, segment.downbeat = bars.length, bars.downbeat
             segment.complete = True
             if segment.status != PLAYING:
                 segment.status = READY

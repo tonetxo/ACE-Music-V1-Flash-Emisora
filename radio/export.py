@@ -15,12 +15,12 @@ import soundfile
 from acemusic.audio_output import CONTEXT, soft_clip
 
 from . import audio
+from .beats import joint
 from .schema import FAILED, Segment, Station
 from .service import RATE, Service
 
 VENDOR = b"ACE Radio"
 LARGEST_BLOCK = 2**24 - 1  # A FLAC metadata block has a 24-bit length.
-SHORT_FADE = 0.05  # Seconds that hide the click of a cut without a crossfade.
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ class Placed:
 
     segment: Segment
     start: int
+    enter: int  # The first sample played of the song itself.
     length: int
     fade_in: int
 
@@ -50,17 +51,18 @@ def exportable(segments: list[Segment]) -> list[Segment]:
 
 
 def place(segments: list[Segment], fade_seconds: float) -> list[Placed]:
+    """The same joints the page plays, one after another."""
+    segments = [segment for segment in segments if segment.leave > segment.enter]
+    joints = [joint(*pair, fade_seconds) for pair in zip(segments, segments[1:])]
     out: list[Placed] = []
-    for segment in segments:
-        length = round((segment.leave - segment.enter) * RATE)
-        if length <= 0:
-            continue
-        fade = 0
-        if out:
-            # A song fades in and out, so each fade may take at most half of it.
-            fade = min(round(max(SHORT_FADE, fade_seconds) * RATE), out[-1].length // 2, length // 2)
-        start = out[-1].start + out[-1].length - fade if out else 0
-        out.append(Placed(segment, start, length, fade))
+    start = 0
+    for segment, before, after in zip(segments, [None, *joints], [*joints, None]):
+        enter = round((before.enter if before else segment.enter) * RATE)
+        fade_in = round(before.seconds * RATE) if before else 0
+        fade_out = round(after.seconds * RATE) if after else 0
+        leave = round(after.leave * RATE) + fade_out if after else round(segment.leave * RATE)
+        out.append(Placed(segment, start, enter, leave - enter, fade_in))
+        start += leave - enter - fade_out
     return out
 
 
@@ -69,7 +71,7 @@ def mixed(placed: list[Placed], read, progress=lambda done: None):
     tail = np.empty((0, 2), np.float32)
     for number, item in enumerate(placed):
         following = placed[number + 1].fade_in if number + 1 < len(placed) else 0
-        song = read(item.segment, item.length) * np.float32(item.segment.gain or 1.0)
+        song = read(item) * np.float32(item.segment.gain or 1.0)
         if item.fade_in:
             angle = np.linspace(0, np.pi / 2, item.fade_in, dtype=np.float32)[:, None]
             song[: item.fade_in] = song[: item.fade_in] * np.sin(angle) + tail * np.cos(angle)
@@ -164,9 +166,8 @@ def export(station: Station, segments: list[Segment], service: Service, path: Pa
     if not placed:
         raise ValueError("There is no finished song to export yet")
 
-    def read(segment: Segment, length: int) -> np.ndarray:
-        start = round(segment.enter * RATE)
-        return audio.decode(service.pcm(segment.session_id, start, start + length)).copy()
+    def read(item: Placed) -> np.ndarray:
+        return audio.decode(service.pcm(item.segment.session_id, item.enter, item.enter + item.length)).copy()
 
     path = path.with_suffix(".flac")
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,10 +1,11 @@
-// Two decks on one clock: each plays a song through the service page's worklet, and the
-// station fades from one to the other.
+// Two decks on one clock: each plays a song, and the station fades from one to the other at the
+// moment the server found for both, with their bars together.
 export const RATE = 48000;
 const CHUNK = 10 * RATE;       // Samples of one request.
 const AHEAD = 60;              // Seconds kept loaded in front of the playback.
 const SKIP_FADE = 2;           // Seconds of the fade when the listener skips a song.
 const CUED = 4;                // Seconds the next song must have loaded before a fade begins.
+const SOON = 0.5;              // A fade is scheduled this much ahead, to begin on its exact sample.
 const NOW = 0.05;              // The shortest fade, which only hides the click of a cut.
 
 // Constant power: the squares of both curves add up to one at every moment.
@@ -42,11 +43,21 @@ export function fadeNow({position, song, cued, fade, skip, starved}) {
   return Math.max(NOW, Math.min(fade, left));
 }
 
+// The joint of a skip: the next bar of the song that leaves, with a bar of the one that enters.
+export function skipJoint({position, song, next, fade}) {
+  if (!song.bar || !next.bar) return null;
+  const seconds = Math.max(NOW, Math.min(fade, SKIP_FADE)), before = seconds > 1 ? seconds / 2 : seconds;
+  const centre = ({bar, downbeat}, from) => downbeat + Math.ceil((from + before - downbeat) / bar - 1e-6) * bar;
+  const leave = centre(song, position + SOON) - before;
+  if (leave + seconds > song.leave) return null;
+  return {to: next.index, leave, enter: centre(next, next.enter) - before, seconds};
+}
+
 class Deck {
   constructor(context, output, read, onReport) {
     this.context = context;
     this.read = read;
-    this.node = new AudioWorkletNode(context, "ace-stream-player", {outputChannelCount: [2]});
+    this.node = new AudioWorkletNode(context, "ace-radio-deck", {outputChannelCount: [2]});
     this.gain = context.createGain();
     this.gain.gain.value = 0;
     this.node.connect(this.gain);
@@ -57,6 +68,7 @@ class Deck {
       if (this.closed) return;
       this.state = data.state;
       this.position = data.position / RATE;
+      this.time = data.time;
       onReport(this);
     };
   }
@@ -87,12 +99,17 @@ class Deck {
       }
     } finally { this.loading = false; }
   }
-  play() { this.node.port.postMessage({kind: "play", value: true}); }
-  ramp(rising, seconds) {
+  // Without a moment `at`, at once.
+  play(at) { this.node.port.postMessage({kind: "play", at}); }
+  ramp(rising, seconds, at = this.context.currentTime) {
     const level = rising ? this.song.gain ?? 1 : this.gain.gain.value;
-    this.gain.gain.cancelScheduledValues(this.context.currentTime);
-    this.gain.gain.setValueCurveAtTime(fadeCurve(rising, level), this.context.currentTime, seconds);
-    this.until = this.context.currentTime + seconds;
+    this.gain.gain.cancelScheduledValues(at);
+    this.gain.gain.setValueCurveAtTime(fadeCurve(rising, level), at, seconds);
+    this.until = at + seconds;
+  }
+  seek(position) {
+    this.position = position;
+    this.node.port.postMessage({kind: "seek", position: Math.round(position * RATE)});
   }
   close() {
     this.closed = true;
@@ -109,7 +126,7 @@ export class StationPlayer {
     this.onChange = onChange;
     this.segments = [];
     this.fade = 6;
-    this.lead = this.next = this.leaving = null;
+    this.lead = this.next = this.leaving = this.cut = null;
     this.playing = this.skipping = false;
     this.level = 0.9;
   }
@@ -133,12 +150,12 @@ export class StationPlayer {
       knee.connect(this.volume);
       knee.connect(this.analyser);
       this.volume.connect(this.context.destination);
-      this.ready = this.context.audioWorklet.addModule("/worklet.js");
+      this.ready = this.context.audioWorklet.addModule("/radio-worklet.js");
     }
     await Promise.all([this.context.resume(), this.ready]);
   }
   deck() { return new Deck(this.context, this.mix, this.read, deck => this.report(deck)); }
-  get waiting() { return this.playing && (!this.lead || this.lead.state !== "playing"); }
+  get waiting() { return this.playing && (!this.lead || !["playing", "cued"].includes(this.lead.state)); }
   setVolume(value) {
     this.level = value;
     this.volume?.gain.setTargetAtTime(value, this.context.currentTime, 0.02);
@@ -169,7 +186,7 @@ export class StationPlayer {
   skip() { this.skipping = true; this.advance(); }
   stop() {
     for (const deck of [this.lead, this.next, this.leaving]) deck?.close();
-    this.lead = this.next = this.leaving = null;
+    this.lead = this.next = this.leaving = this.cut = null;
     this.playing = this.skipping = false;
     this.context?.suspend();
   }
@@ -195,7 +212,7 @@ export class StationPlayer {
       this.next.open(song);
     }
     for (const deck of [this.lead, this.next]) deck?.fill().catch(error => this.onChange(error));
-    if (!this.leaving) {
+    if (!this.leaving && !this.meet()) {
       const seconds = fadeNow({
         position: this.lead.position, song: this.lead.song, cued: this.next ? this.next.cued : null,
         fade: this.fade, skip: this.skipping, starved: this.lead.state === "ended",
@@ -204,14 +221,30 @@ export class StationPlayer {
     }
     this.onChange();
   }
-  cross(seconds) {
+  // Whether the fade waits for the moment at which the bars of both songs meet, or begins there.
+  meet() {
+    const {lead, next} = this;
+    if (!next || lead.state !== "playing") return false;
+    if (this.skipping && this.cut?.to !== next.song.index)
+      this.cut = skipJoint({position: lead.position, song: lead.song, next: next.song, fade: this.fade});
+    const joint = this.skipping ? this.cut : lead.song.joint;
+    if (joint?.to !== next.song.index) return false;
+    const left = joint.leave - lead.position;
+    if (left <= 0) return false;
+    if (left <= SOON && (next.ended || next.loaded / RATE - joint.enter >= CUED)) {
+      next.seek(joint.enter);
+      this.cross(joint.seconds, lead.time + left);
+    }
+    return true;
+  }
+  cross(seconds, at) {
     this.leaving = this.lead;
     this.lead = this.next;
-    this.next = null;
+    this.next = this.cut = null;
     this.skipping = false;
-    this.leaving.ramp(false, seconds);
-    this.lead.ramp(true, seconds);
-    this.lead.play();
+    this.leaving.ramp(false, seconds, at);
+    this.lead.ramp(true, seconds, at);
+    this.lead.play(at);
   }
   // The worklet reports some thirty times a second, also when the page is in the background.
   report(deck) { if (deck === this.lead && this.playing) this.advance(); }

@@ -94,7 +94,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     linear-gradient(97deg, #a7a39b, #cfcbc4 21%, #b3afa7 38%, #a9a59d 58%, #c8c4bd 79%, #a8a49c);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .65), inset 0 -1px 0 rgb(0 0 0 / .4), 0 2px 5px rgb(0 0 0 / .6);
 }
-.controls { display: flex; align-items: center; gap: 30px; padding: 18px 28px; }
+.controls { display: flex; align-items: center; gap: 24px; padding: 18px 28px; }
 .power { display: flex; align-items: center; gap: 16px; }
 #play-label { font: 15px var(--lettering); min-width: 72px; }
 .knob {
@@ -113,9 +113,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .knob[aria-pressed="true"] .face { transform: rotate(50deg); }
 .knob:disabled { cursor: default; }
 .knob:disabled .face { filter: saturate(.45) brightness(.78); }
-.keys { display: flex; flex-wrap: wrap; gap: 10px; flex: 1; }
+.keys { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
 .plate button:not(.knob) {
-  min-height: 44px; padding: 8px 18px; border: 0; border-radius: 3px; cursor: pointer; font-weight: 600;
+  min-height: 44px; padding: 8px 14px; border: 0; border-radius: 3px; cursor: pointer; font-weight: 600;
   color: #e9e3d9; background: linear-gradient(#4b4540, #2c2825 60%, #25211f);
   box-shadow: inset 0 1px 0 rgb(255 240 220 / .3), 0 2px 0 #110f0d, 0 3px 4px rgb(0 0 0 / .45);
 }
@@ -126,7 +126,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .plate button.bronze:not(.knob) { color: #1d1208; background: linear-gradient(#e6b982, #b5814a 55%, #94632f); box-shadow: inset 0 1px 0 rgb(255 240 215 / .8), 0 2px 0 var(--bronze-dark), 0 4px 6px rgb(0 0 0 / .4); }
 .plate button.bronze:not(.knob):hover:enabled { background: linear-gradient(#f0c894, #c48f56 55%, #a06c35); }
 .plate button.bronze:not(.knob):disabled { color: #4d3a26; filter: saturate(.5); }
-.fader { display: grid; gap: 8px; width: 150px; font-weight: 600; }
+.fader { display: grid; gap: 8px; width: 130px; font-weight: 600; }
 .fader input { appearance: none; width: 100%; height: 28px; margin: 0; background: none; cursor: pointer; }
 .fader input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #1b1816; box-shadow: inset 0 1px 2px #000, 0 1px 0 rgb(255 255 255 / .5); }
 .fader input::-moz-range-track { height: 6px; border-radius: 3px; background: #1b1816; box-shadow: inset 0 1px 2px #000, 0 1px 0 rgb(255 255 255 / .5); }
