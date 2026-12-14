@@ -7,6 +7,7 @@ import json
 import logging
 from pathlib import Path
 import sys
+import time
 
 from .director import Director
 from .interpolate import CURVES
@@ -53,6 +54,9 @@ def parser() -> argparse.ArgumentParser:
     server.add_argument("--service", default=ADDRESS, metavar="URL", help="address of the ACE Music service")
     server.add_argument("--port", type=int, default=PORT, help=f"port of the page (default {PORT})")
     server.add_argument("--verbose", action="store_true")
+    out.add_argument(
+        "--export", metavar="FILE", help="make the whole journey and write it as FLAC, with .cue and .json"
+    )
     out.add_argument("--plan-only", action="store_true", help="print the planned segments as JSON and end")
     return out
 
@@ -106,11 +110,45 @@ def serve(options: argparse.Namespace, data: dict) -> int:
     return 0
 
 
+def record(options: argparse.Namespace, data: dict) -> int:
+    """Make every song of one journey, as fast as the machine allows, and mix them into a file."""
+    from .export import export, exportable
+    from .llm import Scribe, writer
+    from .scheduler import POLL_SECONDS, Radio
+
+    station = Station.parse({**data, "loop": "drift" if not data.get("end") else "none"})
+    source = writer(options.llm, options.llm_address)
+    service = Service(options.service)
+    radio = Radio(station, service, writer=Scribe(source) if source else None)
+    count = radio.director.legs[0].count
+    try:
+        while True:
+            radio.step()
+            if radio.service_error:
+                raise OSError(radio.service_error)
+            made = [segment for segment in radio.segments[:count] if segment.complete]
+            if made and made[-1].index > radio.current:
+                radio.played(made[-1].index, 0)  # Nobody listens: the next songs are due at once.
+                print(f"{len(made)} of {count} songs", file=sys.stderr, flush=True)
+            if len(radio.segments) >= count and all(s.complete or s.status == "failed" for s in radio.segments[:count]):
+                break
+            time.sleep(POLL_SECONDS)
+    except KeyboardInterrupt:
+        print("Stopped; exporting what is finished", file=sys.stderr)
+    finally:
+        radio.close()
+    export(station, exportable(radio.segments[:count]), service, Path(options.export))
+    print(Path(options.export).with_suffix(".flac"))
+    return 0
+
+
 def main(arguments: list[str] | None = None) -> int:
     options = parser().parse_args(arguments)
     logging.basicConfig(level=logging.DEBUG if options.verbose else logging.INFO, format="%(asctime)s %(message)s")
     try:
         data = station_data(options)
+        if options.export and not options.plan_only:
+            return record(options, data)
         if not options.plan_only:
             return serve(options, data)
         director = Director(Station.parse(data))

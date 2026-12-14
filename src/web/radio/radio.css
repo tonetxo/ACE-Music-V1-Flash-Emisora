@@ -134,6 +134,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .fader input::-moz-range-thumb { width: 16px; height: 28px; border: 0; border-radius: 2px; background: linear-gradient(90deg, #8a5c30, #ecc08b 45%, #3a2412 47% 53%, #e0ad72 55%, #7c5027); box-shadow: 0 2px 4px rgb(0 0 0 / .6); }
 .badge { font: 400 15px var(--lettering); white-space: nowrap; text-shadow: 0 1px 0 rgb(255 255 255 / .55); }
 
+#exported { flex-basis: 100%; font-weight: 600; }
+#exported:empty { display: none; }
+#exported a { color: inherit; margin-left: 10px; }
+
 /* The next songs, on the bare frame */
 .upcoming { padding: 4px 28px 6px; text-shadow: 0 1px 2px #000; }
 .upcoming h2 { font: 400 15px var(--lettering); color: var(--bronze-light); }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
@@ -9,10 +10,12 @@ import logging
 from pathlib import Path
 import shutil
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 from . import llm
 from .descriptors import extract_fields
+from .export import export, exportable
 from .interpolate import CURVES
 from .scheduler import Radio
 from .schema import Prompt, Station, custom_curve, number
@@ -22,6 +25,8 @@ log = logging.getLogger("radio")
 
 LARGEST_BODY = 64_000
 LONGEST_PCM = 32 * RATE
+SETS = Path.home() / ".local/share/acemusic/radio"
+SET_FILES = {"flac": "audio/flac", "cue": "text/plain; charset=utf-8", "json": "application/json; charset=utf-8"}
 WEB = Path(__file__).resolve().parents[1] / "src/web"
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -57,12 +62,14 @@ def loopback(host: str) -> bool:
 class Desk:
     """The one station this process has on the air, and the page that plays it."""
 
-    def __init__(self, service: Service, language_model: str = "none", model_address: str = ""):
+    def __init__(self, service: Service, language_model: str = "none", model_address: str = "", sets: Path = SETS):
         self.service = service
         self.language_model = language_model
         self.model_address = model_address
         self.radio: Radio | None = None
         self.rtf: float | None = None  # Measured by the last station, for a quicker start of the next.
+        self.sets = sets
+        self.exported: dict | None = None  # The last set asked for and how far it is.
         self.player = ""  # Only the page where play was pressed last may move the station.
         self.lock = threading.Lock()
 
@@ -91,12 +98,17 @@ class Desk:
     def state(self) -> dict:
         radio = self.radio
         if radio:
-            return {"on_air": True, "player": self.player, **radio.snapshot()}
+            return {"on_air": True, "player": self.player, "export": self.exported, **radio.snapshot()}
         try:
             readiness = self.service.readiness()
         except ServiceError:
             readiness = None
-        return {"on_air": False, "readiness": readiness, "language_model": self.language_model}
+        return {
+            "on_air": False,
+            "readiness": readiness,
+            "language_model": self.language_model,
+            "export": self.exported,
+        }
 
     def post(self, action: str, data: dict) -> dict:
         if action == "start":
@@ -124,11 +136,40 @@ class Desk:
             radio.like(self.index(radio, data))
         elif action == "freeze":
             radio.freeze(bool(data.get("frozen")))
+        elif action == "export":
+            self.export(radio)
         elif action == "save":
             radio.save(self.index(radio, data))
         else:
             raise LookupError(action)
         return self.state()
+
+    def export(self, radio: Radio) -> None:
+        """Write the songs finished so far to a file, while the station goes on."""
+        with self.lock:
+            if self.exported and self.exported["status"] == "working":
+                raise ValueError("A set is being exported already")
+            with radio.lock:
+                songs = [replace(segment) for segment in exportable(radio.segments)]
+            if not songs:
+                raise ValueError("There is no finished song to export yet")
+            path = self.sets / time.strftime("radio-%Y%m%d-%H%M%S.flac")
+            state = self.exported = {"status": "working", "done": 0, "total": len(songs), "path": str(path)}
+
+        def work():
+            try:
+                export(radio.station, songs, self.service, path, lambda done: state.update(done=done))
+                state["status"] = "done"
+            except Exception as error:  # The page must learn of any failure of this thread.
+                log.exception("Export")
+                state.update(status="failed", error=str(error))
+
+        threading.Thread(target=work, name="export", daemon=True).start()
+
+    def set_file(self, kind: str) -> tuple[Path, str]:
+        if kind not in SET_FILES or not self.exported or self.exported["status"] != "done":
+            raise LookupError(kind)
+        return Path(self.exported["path"]).with_suffix(f".{kind}"), SET_FILES[kind]
 
     @staticmethod
     def index(radio: Radio, data: dict) -> int:
@@ -213,6 +254,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(self.desk.pcm(query), media="application/octet-stream")
         elif url.path == "/api/radio/song":
             self.song(query)
+        elif url.path == "/api/radio/set":
+            path, media = self.desk.set_file(query.get("kind", "flac"))
+            with path.open("rb") as source:
+                self.send_response(200)
+                self.send_header("Content-Type", media)
+                self.send_header("Content-Length", str(path.stat().st_size))
+                self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+                self.end_headers()
+                shutil.copyfileobj(source, self.wfile, 1 << 20)
         else:
             raise LookupError(url.path)
 

@@ -149,6 +149,7 @@ $("skip").onclick = () => { player.skip(); showPlaying(); };
 $("freeze").onclick = () => act(async () => show(await (await api("/freeze", {frozen: !state.frozen})).json()));
 $("like").onclick = () => act(async () => show(await (await api("/like", {index: song().index})).json()));
 $("save").onclick = () => act(async () => show(await (await api("/save", {index: song().index})).json()));
+$("export").onclick = () => act(async () => show(await (await api("/export", {})).json()));
 $("volume").oninput = event => { player.setVolume(event.target.value ** 2); localStorage.setItem(LEVEL, event.target.value); };
 
 // What is on the air
@@ -237,9 +238,21 @@ function showPlaying() {
   $("like").disabled = !now;
   $("save").disabled = !now?.complete || now.saved;
   $("save").textContent = t(now?.saved ? "saved" : "save");
+  $("export").disabled = !state.segments?.[0]?.complete || state.export?.status === "working";
   const text = notice();
   if ($("notice").textContent !== text) $("notice").textContent = text;
   showDial();
+}
+let exportKey = "";
+function showExport() {
+  const key = JSON.stringify(state.export ?? null);
+  if (key === exportKey) return;
+  exportKey = key;
+  const {status, done, total, path, error} = state.export ?? {};
+  $("exported").replaceChildren(...!status ? [] : status === "working" ? [t("exporting", {done, total})]
+    : status === "failed" ? [t("export-failed", {message: error})]
+    : [t("exported", {path}), ...["flac", "cue", "json"].map(kind =>
+      Object.assign(document.createElement("a"), {href: `/api/radio/set?kind=${kind}`, textContent: kind.toUpperCase()}))]);
 }
 function showNext() {
   const current = player.lead?.song.index ?? state.current ?? -1;
@@ -266,6 +279,7 @@ function show(reply) {
   $("redirect").hidden = $("off").hidden = !state.on_air;
   showPlaying();
   showNext();
+  showExport();
 }
 
 let asking = false;

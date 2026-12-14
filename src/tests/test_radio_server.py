@@ -3,6 +3,8 @@
 import http.client
 import json
 import logging
+from pathlib import Path
+import tempfile
 import threading
 import time
 import unittest
@@ -24,7 +26,9 @@ class Server(unittest.TestCase):
         logging.getLogger("radio").setLevel(logging.CRITICAL)
         self.service = SimulatedService()
         self.service.readiness = lambda: "ready"
-        self.desk = Desk(self.service)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.desk = Desk(self.service, sets=Path(temporary.name))
         server = build(self.desk, 0)
         self.port = server.server_address[1]
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -94,6 +98,19 @@ class Server(unittest.TestCase):
         self.assertEqual((state["frozen"], state["legs"][-1]["bpm"][-1]), (False, 90))
         self.assertEqual(self.ask("/api/radio/like", {"index": 0})[1]["legs"][-1]["bpm"][-1], 72)
         self.assertFalse(self.ask("/api/radio/stop", {})[1]["on_air"])
+
+    def test_the_set_so_far_is_exported_while_the_station_plays(self):
+        self.assertEqual(self.ask("/api/radio/set?kind=flac")[0], 404)
+        self.ask("/api/radio/start", {"station": STATION})
+        self.assertEqual(self.ask("/api/radio/export", {})[0], 400)
+        self.wait(lambda: self.service.order)
+        self.service.now = 400
+        self.wait(lambda: self.desk.radio.segments[0].complete)
+        self.assertEqual(self.ask("/api/radio/export", {})[0], 200)
+        self.wait(lambda: self.ask("/api/radio")[1]["export"]["status"] == "done")
+        self.assertEqual(self.ask("/api/radio/set?kind=flac")[1][:4], b"fLaC")
+        self.assertGreaterEqual(len(self.ask("/api/radio/set?kind=json")[1]["songs"]), 1)
+        self.assertEqual(self.ask("/api/radio/set?kind=../x")[0], 404)
 
     def test_wrong_requests_are_explained(self):
         self.assertIn("No station", self.ask("/api/radio/like", {"index": 0})[1]["error"])
