@@ -34,6 +34,7 @@ and in Claude Code, `/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`, then
 | `acemusic/backend/{mlx,pytorch,cpp}` | The three backends; `backend/README.md` covers PyTorch, vLLM, Windows, low memory and C++ |
 | `acemusic/cover/library.py`, `sheetsage2_runner.py` | Uploads and SheetSage2 scores for covers |
 | `src/web/` | The page, compiled into the `acemusic` program by `daemon/web_files.rs`; `acemusic/data/examples.json` is the example list it shows |
+| `radio/`, `src/web/radio/` | ACE Radio, a client of the HTTP API with its own page; see [radio/README.md](radio/README.md) |
 | `src/cpp/` | The C++ programs and model converters; `tools/acemusic-lm.cpp` is the language-model process and `tools/lm-report.h` its start-up report |
 | `skills/acemusic/` | The agent skill; `references/cli.md` is generated from the parser (see below) |
 

@@ -21,6 +21,18 @@ contradice al código, manda el código.
 - **PCM siempre con `mix=preview`** y ganancia propia, para que el volumen no salte cuando la canción
   pasa a `complete`.
 - **Ningún segmento se borra** de la biblioteca. Cada hora ocupa unos 1,4 GB en `audio.f32`.
+- **Modo instrumental**: quita la voz del caption aunque las descripciones la mencionen y rechaza los
+  textos del modelo de lenguaje que hablen de una voz.
+- **`loop: restart` vuelve a la salida viajando**, no de golpe: es un tramo más, en sentido contrario.
+- **El fundido no se alinea al compás** (§4.5). Se conoce el bpm, pero no dónde cae el primer tiempo.
+- **El modelo de lenguaje escribe caption y letra, nada más.** Ollama se usa por su API propia con
+  `num_gpu: 0`, para no quitarle memoria a ACE; llama.cpp, por la compatible con OpenAI. Si tarda
+  demasiado o responde algo inservible dos veces, se usa el texto del director.
+- **El idioma de la letra se pide por su nombre** («Galician»): con el código `gl`, un modelo pequeño
+  escribió en español.
+- **Exportación**: el FLAC lleva en la etiqueta `WORKFLOW` la emisora y todos los prompts y semillas, y en
+  `CUESHEET` los cortes. Usa el mismo limitador que el servicio (`acemusic/audio_output.py`).
+- **Tipografías** incluidas en la página: Michroma y Archivo Narrow, ambas con SIL Open Font License.
 
 ## Mediciones
 
@@ -40,3 +52,12 @@ cierre en el caption sí produjo un fundido final. La intro pedida no bajó el n
 
 En 29 canciones ya existentes en esta máquina, 16 terminan con 1 s o más de silencio (hasta 7 s).
 Por eso el fundido parte del final audible y no del final de la canción.
+
+Modelos de lenguaje, una petición de caption y letra con ACE Music cargado:
+
+| Modelo | Tiempo | Resultado |
+| --- | --- | --- |
+| llama.cpp, Qwen4-35B-A3B Q4 | 50,3 s | Letra válida en gallego; la GPU llegó a 15,1 GB |
+| Ollama, Qwen3.5-9B en CPU | 65,6 s | Respuesta válida, pero en español; es anterior a pedir el idioma por su nombre y no se ha repetido |
+
+Los modelos de Ollama en la nube no se han probado.

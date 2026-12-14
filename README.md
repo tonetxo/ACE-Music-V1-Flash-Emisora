@@ -164,6 +164,10 @@ In Claude Code: `/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`, then `/p
 | [Development](docs/DEVELOPMENT.md) | building from source, the folders, tests and the internal interfaces |
 | [Acknowledgements and third-party code](docs/ACKNOWLEDGEMENTS.md) | the work this model builds on, and the licences of the code it includes |
 
+## ACE Radio
+
+This fork adds [ACE Radio](radio/README.md), a station whose songs change gradually from one style to another. Read the model weights' license below before broadcasting it to others or using it commercially.
+
 ## License
 
 The source code in this repository is licensed under the [Apache License 2.0](LICENSE). The model weights are released under the [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE). Third-party components retain their respective licenses, listed in [Acknowledgements and third-party code](docs/ACKNOWLEDGEMENTS.md).

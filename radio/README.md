@@ -1,0 +1,57 @@
+# ACE Radio
+
+A station that plays without pause and moves gradually from one style to another. You describe a start
+and a destination; the radio plans the way between them, has ACE Music write each song while the previous
+one plays, and fades from one to the next.
+
+```sh
+acemusic service start        # the models
+uv run python -m radio        # the station's page, http://127.0.0.1:23790/radio
+```
+
+## On the page
+
+The dial is the journey: one lamp per song, its tempo above and its key below. Songs that are ready, being
+written or left out look different, and the needle shows where the music is.
+
+- **Freeze** holds the current style; **More like this** makes it the destination; **Change the
+  destination** takes the one in the form. Songs already made are still played, so a change is heard after
+  the lookahead, two songs by default.
+- **Instrumental** leaves out voices and lyrics, also those the descriptions mention.
+- **Who writes the words**: the radio's own rules, Ollama or llama.cpp. The list says where each model
+  runs. Cloud models of Ollama receive your texts. The radio still decides tempo, key and length, and uses
+  its own words when the model is too slow or answers with something unusable.
+- **Export** writes the finished songs to `~/.local/share/acemusic/radio/` as one FLAC, with `.cue` and
+  `.json`. The FLAC's `WORKFLOW` tag holds the station and every prompt and seed.
+
+Every song is kept in the library's *Radio* workspace, at about 1.4 GB per hour. The radio deletes nothing.
+
+## On the command line
+
+```sh
+python -m radio --plan-only --start "Solo piano, calm" --end "Big band jazz, brass, lively" --segments 8
+python -m radio --instrumental --start "..." --end "..." --minutes 60 --export set.flac
+python -m radio --llm ollama:MODEL --vocals always --language gl --start "..." --end "..."
+python -m radio --help
+```
+
+`--station FILE` reads a station from JSON, in the form of `Station.parse` in [schema.py](schema.py).
+`--plan-only` needs only Python's standard library. `--llm openai:MODEL --llm-address URL` uses any
+OpenAI-compatible server; a key, if it needs one, is read from `ACE_RADIO_LLM_KEY`.
+
+## How it is made
+
+| File | What |
+| --- | --- |
+| `schema.py` | The station the listener asks for and the segments the director writes |
+| `interpolate.py`, `descriptors.py`, `director.py` | Tempo, key, descriptors and lyrics along the journey; no network, no models |
+| `service.py`, `scheduler.py`, `audio.py` | Requests to the ACE Music service, the queue ahead of the playback, where each song's sound begins and ends |
+| `llm.py` | Captions and lyrics by a language model |
+| `server.py`, `../src/web/radio/` | The page and its API. The service itself is not changed |
+| `export.py` | The set as a file |
+
+Tests: `python -m unittest discover -s src/tests -t src -p "test_radio_*.py"` and
+`node --test src/tests/web/radio.test.cjs`. `RADIO_NOTES.md` has the measurements and decisions.
+
+The code is under the Apache License 2.0. The **model weights** are under the ACE Music v1 Flash Community
+License: read it before broadcasting to others or using the station commercially.
