@@ -53,7 +53,7 @@ function readForm() {
   const choice = name => form.elements[name].value;
   return {
     start: readPrompt("start"), end: readPrompt("end"), vocals: choice("vocals"), language: choice("language"), provider: choice("provider"),
-    model: choice("model"), curve: choice("curve"), minutes: choice("minutes"), loop: choice("loop"), crossfade: choice("crossfade"), seed: choice("seed"),
+    model: choice("model"), curve: choice("curve"), minutes: choice("minutes"), shortest: choice("shortest"), longest: choice("longest"), loop: choice("loop"), crossfade: choice("crossfade"), seed: choice("seed"),
   };
 }
 function fillForm(values) {
@@ -90,7 +90,7 @@ async function loadModels() {
 function station(values) {
   return {
     start: values.start, end: values.loop === "drift" ? null : values.end, vocals: values.vocals, language: values.language,
-    total_minutes: values.minutes, curve: values.curve, loop: values.loop, crossfade_seconds: values.crossfade,
+    total_minutes: values.minutes, segment_seconds: [values.shortest, values.longest].sort((a, b) => a - b), curve: values.curve, loop: values.loop, crossfade_seconds: values.crossfade,
     seed: values.seed === "" ? Math.floor(Math.random() * 2 ** 31) : values.seed,
   };
 }
