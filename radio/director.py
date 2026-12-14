@@ -17,7 +17,7 @@ from .interpolate import (
     normalize_key,
     tempo_points,
 )
-from .schema import MAX_PROMPT_CHARS, PLANNED, Fields, Prompt, Segment, Station
+from .schema import DIRECTOR, LISTENER, MAX_PROMPT_CHARS, PLANNED, Fields, Prompt, Segment, Station
 
 RETRY_SEED = 1_000_003
 # A changed destination is reached over at least this many segments, however late it comes.
@@ -66,6 +66,16 @@ def lyric_sections(lyrics: str) -> list[str]:
 def is_sung(lyrics: str) -> bool:
     """Whether any line is sung, as acemusic.lm.contract.is_instrumental_lyric decides it."""
     return any(line.strip() and not re.fullmatch(r"(?:\[[^]]+\]\s*)+", line.strip()) for line in lyrics.splitlines())
+
+
+def with_edges(lyrics: str) -> str:
+    """Lyrics that begin and end without words, where the songs fade over each other."""
+    sections = re.findall(r"^\s*\[([^]]+)\]", lyrics, re.M)
+    if not sections or not sections[0].lower().startswith("intro"):
+        lyrics = f"[Intro - Instrumental]\n\n{lyrics}"
+    if not sections or not sections[-1].lower().startswith("outro"):
+        lyrics = f"{lyrics}\n\n[Outro - Instrumental, Fades Out]"
+    return lyrics
 
 
 class Director:
@@ -218,7 +228,23 @@ class Director:
             timesignature=metre,
             fields=fields,
             leg=leg.number,
+            theme=(end if t >= 0.5 else start).theme,
         )
+
+    def rewrite(self, segment: Segment, lyrics: str) -> None:
+        """Sing the listener's own words in a song that is still a plan."""
+        lyrics = with_edges(lyrics.replace("\r\n", "\n").strip())
+        if not is_sung(lyrics):
+            raise ValueError("lyrics-empty")
+        caption = segment.caption
+        if not is_sung(segment.lyrics):  # It was going to be an instrumental.
+            leg = next(leg for leg in self.legs if leg.number == segment.leg)
+            own = segment.t in (0.0, 1.0) and not segment.frozen
+            side = leg.end if segment.t else leg.start
+            caption = self.own_caption(side, False) if own else descriptors.compose(segment.fields, False)
+        if len(caption) + len(lyrics) > MAX_PROMPT_CHARS:
+            raise ValueError("lyrics-long")
+        segment.caption, segment.lyrics, segment.writer = caption, lyrics, LISTENER
 
     @staticmethod
     def own_caption(prompt: Prompt, instrumental: bool) -> str:
@@ -242,7 +268,7 @@ class Director:
             seed=self.seed(index),
             duration=self.duration(index, self.legs[-1]),
             frozen=True,
-            writer="descriptors",
+            writer=DIRECTOR,
             status=PLANNED,
             session_id=None,
             available=0.0,

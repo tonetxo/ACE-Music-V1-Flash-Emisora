@@ -37,6 +37,11 @@ contradice al código, manda el código.
 - **El modelo de lenguaje escribe caption y letra, nada más.** Ollama se usa por su API propia con
   `num_gpu: 0`, para no quitarle memoria a ACE; llama.cpp, por la compatible con OpenAI. Si tarda
   demasiado o responde algo inservible dos veces, se usa el texto del director.
+- **Solo se edita la letra de una canción que no se ha enviado**: el servicio no permite cambiarla después.
+  Mientras se edita, la canción se retiene hasta que queda un minuto de música o pasan diez minutos.
+  El texto del oyente no lo pisan ni el modelo de lenguaje ni un reintento; cambiar el destino o congelar sí lo
+  descarta, porque rehace el plan.
+- **El tema de la letra** solo lo usa el modelo de lenguaje; sin él, la página no muestra el campo.
 - **El idioma de la letra se pide por su nombre** («Galician»): con el código `gl`, un modelo pequeño
   escribió en español.
 - **Exportación**: el FLAC lleva en la etiqueta `WORKFLOW` la emisora y todos los prompts y semillas, y en
@@ -94,3 +99,18 @@ Alineación, con las 11 canciones de esa emisión (72 a 122 BPM):
 - En Chrome, grabando la mezcla, cuatro fundidos empezaron a menos de una muestra de lo calculado, y un salto
   cayó en el compás con 0,01 ms de error. Esta prueba sirvió las canciones ya hechas, sin generar.
 - Con fundidos de 6 s, los diez de esa emisión quedan entre 2,2 y 6,7 s.
+
+Emisión cantada de 6 minutos (mismo equipo, Chrome sin ventana, 2026-12-14): 4 canciones de 104 a 122 BPM,
+letra propia en gallego, textos de la radio.
+
+- Primer sonido a los 22 s, RTF de 2,9 y ningún tramo de 0,1 s por debajo de −54 dB de principio a fin.
+- Los tres fundidos, alineados, duraron 4,6, 2,2 y 2,1 s y empezaron a 0,01 ms o menos de lo calculado.
+- La letra de la tercera canción se cambió desde la página mientras sonaba la primera, y es la que recibió el
+  modelo. No se ha comprobado de oído que la cante entera.
+- El FLAC de la sesión dura 365 s y su `WORKFLOW` es idéntico al `.json`.
+
+Tema de la letra con Ollama, Qwen3.5-9B en CPU: 89 s. Escribió en gallego sobre el tema de la salida, pero lo
+citó casi literalmente y repitió el estribillo cuatro veces.
+
+`acemusic service start` ejecutado dentro del repositorio usa su `.venv`, que no trae vLLM, y falla al cargar
+los modelos. `radio/start.sh` lo arranca desde la carpeta personal.

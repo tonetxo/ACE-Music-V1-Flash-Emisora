@@ -17,8 +17,8 @@ import urllib.error
 import urllib.request
 
 from .descriptors import VOICES, boundary_sentence
-from .director import Director, is_sung
-from .schema import MAX_PROMPT_CHARS, PLANNED, Prompt, Segment
+from .director import Director, is_sung, with_edges
+from .schema import DIRECTOR, LISTENER, MAX_PROMPT_CHARS, PLANNED, Prompt, Segment
 
 log = logging.getLogger("radio")
 
@@ -62,7 +62,9 @@ Lyrics:
 - When "sung" is false the song is instrumental: the caption mentions no voice, singer, choir or lyrics, and you write only tags, one per section, and no other line.
 - For a sung song write the words in the requested language, one singable phrase per line, lines of similar length,
   about as many lines as asked. Write the chorus out in full each time it returns. No stage directions, no emoji.
-- The imagery moves like the music: from the first prompt's theme to the last one's. Do not repeat the previous lyrics.
+- A style may come with a "theme": the words are about it, in images of your own, without quoting it. The subject
+  moves like the music: near position 0 the first style's theme or lyrics, near 1 the last one's, around 0.5 a story
+  that leads from one to the other. Do not repeat the lyrics you are given.
 """
 
 
@@ -75,7 +77,8 @@ class CaptionWriter(Protocol):
 
 def user_message(prev_caption: str, start: Prompt, end: Prompt, t: float, params: dict) -> str:
     def described(prompt: Prompt) -> dict:
-        return {"caption": prompt.caption, **({"lyrics": prompt.lyrics[:1200]} if params.get("sung") else {})}
+        words = {"theme": prompt.theme, "lyrics": prompt.lyrics[:1200]} if params.get("sung") else {}
+        return {"caption": prompt.caption, **{name: text for name, text in words.items() if text}}
 
     return json.dumps(
         {
@@ -221,11 +224,7 @@ def checked(answer: dict, segment: Segment, sung: bool) -> tuple[str, str]:
     if not sung and (is_sung(lyrics) or not lyrics):
         lyrics = segment.lyrics if not is_sung(segment.lyrics) else ""
     if lyrics:
-        sections = re.findall(r"^\s*\[([^]]+)\]", lyrics, re.M)
-        if not sections or not sections[0].lower().startswith("intro"):
-            lyrics = f"[Intro - Instrumental]\n\n{lyrics}"
-        if not sections or not sections[-1].lower().startswith("outro"):
-            lyrics = f"{lyrics}\n\n[Outro - Instrumental, Fades Out]"
+        lyrics = with_edges(lyrics)
     if len(caption) + len(lyrics) > MAX_PROMPT_CHARS:
         raise ValueError(f"The text is longer than {MAX_PROMPT_CHARS} characters")
     return caption, lyrics
@@ -262,9 +261,14 @@ class Scribe:
             return None
         return sung, own
 
+    def written(self, director: Director, segment: Segment) -> bool:
+        """Whether the segment's text is final, unless the listener changes it."""
+        settled = segment.writer != DIRECTOR or id(segment) in self.settled
+        return settled or self.task(director, segment) is None
+
     def begin(self, radio, segment: Segment) -> None:
         """Start on this segment's text, unless it is done, under way or not needed. Holds the radio's lock."""
-        if self.busy or segment.writer != "descriptors" or id(segment) in self.settled:
+        if self.busy or segment.writer != DIRECTOR or id(segment) in self.settled:
             return
         task = self.task(radio.director, segment)
         if task is None:
@@ -306,6 +310,7 @@ class Scribe:
                 self.segment = None
             self.error = None if result else error
             wanted = any(known is segment for known in radio.segments) and segment.status == PLANNED
+            wanted = wanted and segment.writer == DIRECTOR  # The listener's words stay.
             if result and current and wanted:
                 segment.lyrics = result[1]
                 segment.caption = own or result[0]
@@ -317,6 +322,8 @@ class Scribe:
 
     def prepare(self, radio, segment: Segment) -> bool:
         """Whether the segment can go to the music model now. Holds the radio's lock."""
+        if segment.writer == LISTENER:
+            return True
         self.begin(radio, segment)
         if self.segment is not segment:
             # Busy with a segment the listener has since replaced: its text is not used.
@@ -324,7 +331,7 @@ class Scribe:
                 self.segment = None
                 self.begin(radio, segment)
                 return self.segment is not segment
-            return not self.busy or segment.writer != "descriptors" or id(segment) in self.settled
+            return not self.busy or segment.writer != DIRECTOR or id(segment) in self.settled
         waited = self.clock() - self.began
         if waited > PATIENCE or (radio.current >= 0 and radio.buffered() < LOW_BUFFER):
             self.error = f"{self.source.name}: too slow"

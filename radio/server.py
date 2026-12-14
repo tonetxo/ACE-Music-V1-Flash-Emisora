@@ -170,6 +170,10 @@ class Desk:
             radio.like(self.index(radio, data))
         elif action == "freeze":
             radio.freeze(bool(data.get("frozen")))
+        elif action == "edit":
+            radio.edit(self.index(radio, data), bool(data.get("open")))
+        elif action == "lyrics":
+            radio.rewrite(self.index(radio, data), str(data.get("lyrics") or ""))
         elif action == "export":
             self.export(radio)
         elif action == "save":

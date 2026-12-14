@@ -9,9 +9,9 @@ import threading
 import time
 
 from . import audio, beats
-from .director import RETRY_SEED, Director
+from .director import RETRY_SEED, Director, is_sung
 from .interpolate import normalize_key
-from .schema import DONE, FAILED, GENERATING, PLANNED, PLAYING, QUEUED, READY, Prompt, Segment, Station
+from .schema import DONE, FAILED, GENERATING, LISTENER, PLANNED, PLAYING, QUEUED, READY, Prompt, Segment, Station
 from .service import RATE, Service, ServiceError
 
 log = logging.getLogger("radio")
@@ -36,6 +36,10 @@ def start_margin(rtf: float | None, duration: float) -> float:
     return min(duration, WINDOW_SECONDS / speed * 1.25 + 2 + max(0.0, 1 - speed) * duration)
 
 
+# While the listener edits a song it is not sent, until this little music is left or for this long.
+EDITING_BUFFER, EDITING_SECONDS = 60, 600
+
+
 class Radio:
     """One station on the air. `step` does one round of work; `run` repeats it in a thread.
 
@@ -55,6 +59,8 @@ class Radio:
         self.current = -1  # The segment being played; -1 before the first one starts.
         self.position = 0.0
         self.active: Segment | None = None
+        self.sending: Segment | None = None  # Its request is on the way to the service.
+        self.editing: tuple[Segment, float] | None = None  # What the listener is editing, and since when.
         self.seen = 0
         self.heard = (0.0, 0.0)  # Seconds elapsed and seconds of audio at the last audio event.
         self.expected_rtf = rtf
@@ -116,6 +122,8 @@ class Radio:
                         **segment.to_dict(),
                         "playable": segment.status != FAILED and self.playable(segment),
                         "joint": self.joint(segment),
+                        "sung": is_sung(segment.lyrics),
+                        "editable": self.editable(segment),
                     }
                     for segment in self.segments
                 ],
@@ -165,6 +173,39 @@ class Radio:
         with self.lock:
             self.director.freeze(value)
             self.refill()
+
+    def editable(self, segment: Segment) -> bool:
+        """Whether the listener can still change the words, and they are there to be changed."""
+        return (
+            self.station.vocals != "instrumental"
+            and segment.status == PLANNED
+            and segment is not self.sending
+            and (not self.writer or self.writer.written(self.director, segment))
+        )
+
+    def edit(self, index: int, open_: bool) -> None:
+        """The listener begins or stops editing a song's words; meanwhile it is not sent."""
+        with self.lock:
+            segment = self.segments[index]
+            if open_ and not self.editable(segment):
+                raise ValueError("song-started")
+            self.editing = (segment, self.clock()) if open_ else None
+        self.woken.set()
+
+    def rewrite(self, index: int, lyrics: str) -> None:
+        """Sing the listener's words."""
+        with self.lock:
+            segment = self.segments[index]
+            if not self.editable(segment):
+                raise ValueError("song-started")
+            self.director.rewrite(segment, lyrics)
+            self.editing = None
+        self.woken.set()
+
+    def waits_for_listener(self, segment: Segment) -> bool:
+        if not self.editing or self.editing[0] is not segment:
+            return False
+        return self.buffered() > EDITING_BUFFER and self.clock() - self.editing[1] < EDITING_SECONDS
 
     def save(self, index: int) -> None:
         """Mark a song as liked in the library, where every song of the radio already is."""
@@ -244,16 +285,22 @@ class Radio:
                 return
             self.refill()
             segment = next((s for s in self.segments if s.status == PLANNED), None)
-            if segment is None:
+            if segment is None or self.waits_for_listener(segment):
                 return
             if self.writer and not self.writer.prepare(self, segment):
                 return
             request = self.request(segment)
-        if self.workspace is None:
-            self.workspace = self.service.workspace(WORKSPACE)
-        request["workspace"] = self.workspace
-        session = self.service.create(request)
+            self.sending = segment
+        try:
+            if self.workspace is None:
+                self.workspace = self.service.workspace(WORKSPACE)
+            request["workspace"] = self.workspace
+            session = self.service.create(request)
+        except BaseException:
+            self.sending = None
+            raise
         with self.lock:
+            self.sending = None
             if self.closed or not any(known is segment for known in self.segments):
                 # The listener changed the plan during the request.
                 self.abandoned.append(session)
@@ -375,5 +422,9 @@ class Radio:
                 segment.status = PLANNED
                 return
             segment.status = FAILED
+            edited = {s.index: s.lyrics for s in self.segments if s.status == PLANNED and s.writer == LISTENER}
             self.director.replan()
             self.refill()
+            for planned in self.segments:
+                if planned.index in edited and planned.status == PLANNED:
+                    self.director.rewrite(planned, edited[planned.index])

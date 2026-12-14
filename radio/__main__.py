@@ -30,6 +30,7 @@ def parser() -> argparse.ArgumentParser:
         group = out.add_argument_group(f"{label} prompt")
         group.add_argument(f"--{name}", metavar="TEXT", help="description of the sound")
         group.add_argument(f"--{name}-lyrics", metavar="FILE")
+        group.add_argument(f"--{name}-theme", metavar="TEXT", help="what the lyrics a language model writes are about")
         group.add_argument(f"--{name}-bpm", type=int, metavar="BPM")
         group.add_argument(f"--{name}-key", metavar="KEY", help='for example "B♭ major", "F# minor" or "sol menor"')
         group.add_argument(f"--{name}-metre", type=int, metavar="BEATS", help="beats per bar")
@@ -68,6 +69,7 @@ def station_data(options: argparse.Namespace) -> dict:
         values = {
             "caption": getattr(options, name),
             "lyrics": text_file(getattr(options, f"{name}_lyrics")) or None,
+            "theme": getattr(options, f"{name}_theme"),
             "bpm": getattr(options, f"{name}_bpm"),
             "keyscale": getattr(options, f"{name}_key"),
             "timesignature": getattr(options, f"{name}_metre"),

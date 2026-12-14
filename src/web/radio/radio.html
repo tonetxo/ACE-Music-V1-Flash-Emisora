@@ -46,10 +46,25 @@
     <h1 class="badge">ACE Radio</h1>
   </section>
 
+  <section id="words" hidden>
+    <h2 data-t="words"></h2>
+    <div id="words-text"></div>
+  </section>
+
   <section class="upcoming" hidden>
     <h2 data-t="next"></h2>
     <ol id="next"></ol>
   </section>
+
+  <form id="lyrics-editor" class="plate" autocomplete="off" hidden>
+    <label class="field"><span id="lyrics-title"></span><textarea name="lyrics" rows="14" maxlength="4000" spellcheck="false"></textarea></label>
+    <p class="hint" id="lyrics-hint"></p>
+    <div class="actions">
+      <button id="lyrics-save" type="submit" class="bronze" data-t="lyrics-save"></button>
+      <button id="lyrics-close" type="button" data-t="close"></button>
+      <p id="lyrics-problem" class="problem" role="alert"></p>
+    </div>
+  </form>
 
   <form id="editor" class="plate" autocomplete="off">
     <div class="ends">
@@ -121,13 +136,14 @@
       <button id="redirect" type="button" class="bronze" data-t="redirect" hidden></button>
       <button id="off" type="button" data-t="off" hidden></button>
       <button id="models" type="button" data-tip="models-tip" hidden></button>
-      <p id="problem" role="alert"></p>
+      <p id="problem" class="problem" role="alert"></p>
     </div>
   </form>
 </main>
 
 <template id="prompt">
   <label class="field"><span data-t="sound"></span><textarea data-name="caption" rows="4" maxlength="3000" required></textarea></label>
+  <label class="field theme"><span data-t="theme"></span><input data-name="theme" maxlength="300"></label>
   <label class="field lyrics"><span data-t="lyrics"></span><textarea data-name="lyrics" rows="5" maxlength="3000"></textarea></label>
   <div class="row">
     <label class="field"><span data-t="tempo"></span><input data-name="bpm" type="number" min="30" max="300" step="1"></label>

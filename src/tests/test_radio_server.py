@@ -146,6 +146,14 @@ class Server(unittest.TestCase):
         self.assertEqual(self.ask("/api/radio/stop-models", {})[1]["error"], "models-exporting")
         self.assertEqual((self.shutdowns, self.ask("/api/radio")[1]["on_air"]), (0, True))
 
+    def test_lyrics_are_edited(self):
+        self.ask("/api/radio/start", {"station": {**STATION, "vocals": "always"}})
+        self.assertEqual(self.ask("/api/radio/edit", {"index": 2, "open": True})[0], 200)
+        state = self.ask("/api/radio/lyrics", {"index": 2, "lyrics": "[Verse]\nover the hill"})[1]
+        self.assertEqual((state["segments"][2]["sung"], state["segments"][2]["writer"]), (True, "listener"))
+        self.assertEqual(self.ask("/api/radio/lyrics", {"index": 2, "lyrics": "[Verse]"})[1]["error"], "lyrics-empty")
+        self.assertEqual(self.ask("/api/radio/edit", {"index": 99, "open": True})[0], 400)
+
     def test_wrong_requests_are_explained(self):
         self.assertIn("No station", self.ask("/api/radio/like", {"index": 0})[1]["error"])
         status, reply = self.ask("/api/radio/start", {"station": {**STATION, "curve": "zigzag"}})

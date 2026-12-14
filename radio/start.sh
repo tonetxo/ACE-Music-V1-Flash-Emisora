@@ -19,7 +19,8 @@ if ! answers http://127.0.0.1:23765/api/info; then
     [[ $reply == [yYsS]* ]] || exit 1
   fi
 fi
-acemusic service start
+# From here it would take this checkout's .venv, which may lack the GPU libraries, and its own library.
+(cd ~ && acemusic service start)
 
 if answers "$page"; then
   echo "The radio is running already."

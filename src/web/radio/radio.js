@@ -45,7 +45,7 @@ const FIELDS = ["genre", "instruments", "mood", "production"];
 const touched = {start: false, end: false};  // Whether the listener corrected the parts.
 
 function readPrompt(end) {
-  const values = Object.fromEntries(["caption", "lyrics", "bpm", "keyscale", "timesignature"].map(name => [name, part(end, name).value.trim()]));
+  const values = Object.fromEntries(["caption", "theme", "lyrics", "bpm", "keyscale", "timesignature"].map(name => [name, part(end, name).value.trim()]));
   if (touched[end]) values.fields = Object.fromEntries(FIELDS.map(name => [name, part(end, name).value]));
   return values;
 }
@@ -67,6 +67,8 @@ function showForm() {
   const sung = form.elements.vocals.value === "always", provider = form.elements.provider.value;
   $("language-field").hidden = !sung || provider === "none";
   for (const field of form.querySelectorAll(".lyrics")) field.hidden = !sung;
+  // Only a language model can write about a theme.
+  for (const field of form.querySelectorAll(".theme")) field.hidden = !sung || provider === "none";
   $("end-end").disabled = form.elements.loop.value === "drift";
   const server = models.find(entry => entry.id === provider);
   $("model-field").hidden = !server?.models.length;
@@ -276,9 +278,75 @@ function showExport() {
     : [t("exported", {path}), ...["flac", "cue", "json"].map(kind =>
       Object.assign(document.createElement("a"), {href: `/api/radio/set?kind=${kind}`, textContent: kind.toUpperCase()}))]);
 }
+
+// Sections of a song's words: the tag that opens each one, without brackets, and its lines.
+const sections = lyrics => lyrics.split(/\n(?=\s*\[)/).map(part => {
+  const [, tag = "", lines] = part.trim().match(/^(?:\[([^\]]*)\])?\s*([^]*)$/);
+  return {tag, lines};
+}).filter(({lines}) => lines);
+let wordsKey = "";
+function showWords() {
+  const now = state.on_air ? song() ?? state.segments[0] : null;
+  const key = now?.sung ? now.lyrics : "";
+  if (key === wordsKey) return;
+  wordsKey = key;
+  $("words").hidden = !key;
+  $("words-text").replaceChildren(...sections(key).map(({tag, lines}) => {
+    const part = document.createElement("p"), name = document.createElement("span");
+    name.textContent = tag && `${tag}\n`;
+    part.append(name, lines);
+    return part;
+  }));
+}
+
+// The words of a song that is still to come. While they are edited the radio holds that song back.
+const lyricsForm = $("lyrics-editor"), lyricsBox = lyricsForm.elements.lyrics;
+let opened = null;
+async function openLyrics(segment) {
+  if (opened?.editable) await closeLyrics();
+  opened = segment;
+  $("lyrics-problem").textContent = "";
+  if (segment.editable) {
+    try { await api("/edit", {index: segment.index, open: true}); }
+    catch (error) { opened = {...segment, editable: false}; $("lyrics-problem").textContent = t(error.message); }
+  }
+  $("lyrics-title").textContent = t("lyrics-of", {number: segment.index + 1, genre: segment.fields.genre});
+  $("lyrics-hint").textContent = t(opened.editable ? "lyrics-hint" : "lyrics-fixed");
+  lyricsBox.value = segment.lyrics;
+  lyricsBox.readOnly = !opened.editable;
+  $("lyrics-save").hidden = !opened.editable;
+  lyricsForm.hidden = false;
+  lyricsBox.focus();
+}
+async function closeLyrics() {
+  const {index, editable} = opened ?? {};
+  opened = null;
+  lyricsForm.hidden = true;
+  if (editable && state.on_air) await api("/edit", {index, open: false}).catch(() => {});
+}
+$("lyrics-close").onclick = closeLyrics;
+lyricsForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!opened?.editable) return;
+  $("lyrics-problem").textContent = "";
+  try {
+    const reply = await (await api("/lyrics", {index: opened.index, lyrics: lyricsBox.value})).json();
+    opened = null;
+    lyricsForm.hidden = true;
+    show(reply);
+  } catch (error) { $("lyrics-problem").textContent = t(error.message); }
+});
+
+let nextKey = "";
 function showNext() {
-  const current = player.lead?.song.index ?? state.current ?? -1;
-  const coming = (state.segments ?? []).slice(Math.max(0, current) + 1, Math.max(0, current) + 3);
+  const current = Math.max(0, player.lead?.song.index ?? state.current ?? 0);
+  // Two songs, and the first whose words can still be changed.
+  const ahead = (state.segments ?? []).slice(current + 1), coming = ahead.slice(0, 2);
+  const open = ahead.find(segment => segment.status === "planned");
+  if (open && state.station.vocals !== "instrumental" && !coming.includes(open)) coming.push(open);
+  const key = JSON.stringify(coming.map(s => [s.index, s.status, s.caption, s.lyrics, s.bpm, s.keyscale, s.editable]));
+  if (key === nextKey) return;
+  nextKey = key;
   document.querySelector(".upcoming").hidden = !coming.length;
   $("next").replaceChildren(...coming.map(segment => {
     const item = document.createElement("li"), title = document.createElement("b"), line = document.createElement("span");
@@ -286,6 +354,11 @@ function showNext() {
     const facts = [segment.bpm && `${segment.bpm} BPM`, segment.keyscale, t(segment.status === "ready" ? "state-ready" : segment.status)];
     line.textContent = `${facts.filter(Boolean).join(", ")}. ${segment.caption.split(" Opens with a sparse intro")[0]}`;
     item.append(title, line);
+    if (segment.sung || segment.editable) {
+      const button = Object.assign(document.createElement("button"), {type: "button", onclick: () => openLyrics(segment)});
+      button.textContent = t(segment.editable ? "lyrics-edit" : "lyrics-see");
+      item.append(button);
+    }
     return item;
   }));
 }
@@ -302,8 +375,10 @@ function show(reply) {
   $("models").hidden = !state.on_air && (!state.readiness || state.readiness === "stopping");
   $("broadcast").disabled = state.readiness === "stopping";
   showPlaying();
+  showWords();
   showNext();
   showExport();
+  if (!state.on_air && opened) closeLyrics();
 }
 
 let asking = false;

@@ -5,7 +5,7 @@ and a destination; the radio plans the way between them, has ACE Music write eac
 one plays, and fades from one to the next.
 
 ```sh
-acemusic service start        # the models
+(cd ~ && acemusic service start)   # the models; inside the checkout it would use its .venv
 uv run python -m radio        # the station's page, http://127.0.0.1:23790/radio
 ```
 
@@ -24,6 +24,10 @@ written or left out look different, and the needle shows where the music is.
 - **Who writes the words**: the radio's own rules, Ollama or llama.cpp. The list says where each model
   runs. Cloud models of Ollama receive your texts. The radio still decides tempo, key and length, and uses
   its own words when the model is too slow or answers with something unusable.
+- **What the lyrics are about**: with a language model, each end of the journey can have a theme, and the
+  songs between lead from one to the other. Your own lyrics are sung in the first and last songs.
+- **Edit the lyrics** changes the words of the next song that has not been started. The radio holds that song
+  while you write, unless less than a minute of music is left. Your words are never replaced.
 - **Crossfades** meet on a downbeat and last whole bars, as near the length asked for as the two tempos
   allow: the further apart they are, the shorter the fade. Skip waits for the next bar.
 - **End the broadcast** leaves the models loaded for the next one. **Stop the models** also ends the ACE

@@ -138,6 +138,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #exported:empty { display: none; }
 #exported a { color: inherit; margin-left: 10px; }
 
+/* The words being sung, engraved on the bare frame */
+#words { padding: 4px 28px 6px; text-shadow: 0 1px 2px #000; }
+#words h2 { font: 400 15px var(--lettering); color: var(--bronze-light); }
+#words-text { columns: 250px; column-gap: 36px; margin-top: 8px; color: #f2ebe0; }
+#words-text p { break-inside: avoid; margin-bottom: 14px; white-space: pre-line; }
+#words-text span { color: #cfa06a; }
+
 /* The next songs, on the bare frame */
 .upcoming { padding: 4px 28px 6px; text-shadow: 0 1px 2px #000; }
 .upcoming h2 { font: 400 15px var(--lettering); color: var(--bronze-light); }
@@ -145,6 +152,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #next b { display: block; color: #f2ebe0; }
 #next b::first-letter { text-transform: uppercase; }
 #next span { color: #d2cabf; }
+#next button {
+  display: block; min-height: 36px; padding: 4px 0; border: 0; background: none; cursor: pointer;
+  color: var(--bronze-light); font-weight: 600; text-decoration: underline; text-underline-offset: 4px;
+}
+#next button:hover { color: #ffd9a6; }
+#lyrics-editor { padding: 24px 28px 26px; display: grid; gap: 10px; }
 
 /* Editor */
 #editor { padding: 24px 28px 26px; display: grid; gap: 24px; }
@@ -176,7 +189,7 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 details[open] summary { margin-bottom: 8px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .plate .actions button.bronze { min-height: 52px; padding-inline: 36px; font: 400 16px var(--lettering); }
-#problem { flex: 1 1 260px; font-weight: 600; color: #6b1d08; }
+.problem { flex: 1 1 260px; font-weight: 600; color: #6b1d08; }
 
 @media (max-width: 900px) {
   .controls { flex-wrap: wrap; gap: 18px 26px; }
@@ -188,8 +201,8 @@ details[open] summary { margin-bottom: 8px; }
 @media (max-width: 560px) {
   body { padding: 0; font-size: 16px; }
   .set { padding: 24px 10px; border-radius: 0; gap: 12px; }
-  .glass, .controls, #editor { padding-inline: 16px; }
-  .upcoming { padding-inline: 16px; }
+  .glass, .controls, #editor, #lyrics-editor { padding-inline: 16px; }
+  .upcoming, #words { padding-inline: 16px; }
   #spectrum { height: 120px; }
   #song { font-size: 18px; }
   .figures { gap: 18px; flex-wrap: wrap; }

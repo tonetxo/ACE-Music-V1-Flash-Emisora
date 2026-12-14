@@ -20,6 +20,9 @@ PLANNED, QUEUED, GENERATING, READY, PLAYING, DONE, FAILED = (
     "done",
     "failed",
 )
+# Who wrote a segment's text, when it is not a language model: the director or the listener.
+DIRECTOR, LISTENER = "descriptors", "listener"
+LONGEST_THEME = 300
 
 
 def number(value, name, low, high, *, integer=False):
@@ -72,6 +75,7 @@ class Prompt:
     keyscale: str | None = None
     timesignature: int | None = None
     fields: Fields | None = None
+    theme: str = ""  # What the lyrics are about, for a language model to write them.
 
     @classmethod
     def parse(cls, data: dict, name: str) -> "Prompt":
@@ -92,6 +96,7 @@ class Prompt:
             keyscale=normalize_key(key) if key else None,
             timesignature=number(data.get("timesignature"), f"{name}: timesignature", 2, 12, integer=True),
             fields=Fields.parse(given) if isinstance(given, dict) and any(given.values()) else None,
+            theme=" ".join(str(data.get("theme") or "").split())[:LONGEST_THEME],
         )
 
 
@@ -193,7 +198,8 @@ class Segment:
     fields: Fields = field(default_factory=Fields)
     leg: int = 0
     frozen: bool = False
-    writer: str = "descriptors"
+    theme: str = ""
+    writer: str = DIRECTOR
     status: str = PLANNED
     session_id: str | None = None
     # Filled while the song is written: seconds available, and the audible range once complete.
@@ -210,7 +216,7 @@ class Segment:
 
     def prompt(self) -> Prompt:
         """This segment's style, as the start or the destination of another journey."""
-        return Prompt(self.caption, self.lyrics, self.bpm, self.keyscale, self.timesignature, self.fields)
+        return Prompt(self.caption, self.lyrics, self.bpm, self.keyscale, self.timesignature, self.fields, self.theme)
 
     def to_dict(self) -> dict:
         return asdict(self)
