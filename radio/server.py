@@ -25,6 +25,7 @@ log = logging.getLogger("radio")
 
 LARGEST_BODY = 64_000
 LONGEST_PCM = 32 * RATE
+STOPPING_SECONDS = 60  # The service gives its model processes 30 seconds to end.
 SETS = Path.home() / ".local/share/acemusic/radio"
 SET_FILES = {"flac": "audio/flac", "cue": "text/plain; charset=utf-8", "json": "application/json; charset=utf-8"}
 WEB = Path(__file__).resolve().parents[1] / "src/web"
@@ -67,6 +68,8 @@ class Desk:
         self.model_address = model_address
         self.radio: Radio | None = None
         self.rtf: float | None = None  # Measured by the last station, for a quicker start of the next.
+        self.made: set[str] = set()  # Songs asked for by stations that are off the air.
+        self.stopping: float | None = None  # When the service was asked to stop.
         self.sets = sets
         self.exported: dict | None = None  # The last set asked for and how far it is.
         self.player = ""  # Only the page where play was pressed last may move the station.
@@ -79,6 +82,8 @@ class Desk:
 
     def start(self, data: dict) -> dict:
         station = Station.parse(data.get("station") or {})
+        if self.readiness() == "stopping":
+            raise ValueError("models-stopping")
         choice = str(data.get("writer") or self.language_model)
         address = self.model_address if choice == self.language_model else ""
         source = llm.writer(choice, address)
@@ -92,19 +97,46 @@ class Desk:
         if self.radio:
             self.rtf = self.radio.rtf or self.rtf
             self.radio.close()
+            self.made |= self.radio.sessions()
             self.radio = None
+
+    def stop_models(self) -> None:
+        """End the station and the ACE Music service, which frees the GPU."""
+        with self.lock:
+            if self.exported and self.exported["status"] == "working":
+                raise ValueError("models-exporting")
+            try:
+                info = self.service.info()
+            except ServiceError:
+                self.stop()  # Nothing to stop but the station.
+                return
+            mine = self.made | (self.radio.sessions() if self.radio else set())
+            if {*(info.get("running") or []), *(info.get("queued") or [])} - mine:
+                raise ValueError("models-busy")
+            self.stop()
+            self.service.shutdown()
+            self.stopping = time.monotonic()
+            log.info("The ACE Music service was asked to stop")
+
+    def readiness(self) -> str | None:
+        """The service's own word, `stopping` while its models end, or None when it does not answer."""
+        try:
+            readiness = self.service.info()["readiness"]
+        except ServiceError:
+            self.stopping = None
+            return None
+        if self.stopping is not None and time.monotonic() - self.stopping < STOPPING_SECONDS:
+            return "stopping"
+        self.stopping = None
+        return readiness
 
     def state(self) -> dict:
         radio = self.radio
         if radio:
             return {"on_air": True, "player": self.player, "export": self.exported, **radio.snapshot()}
-        try:
-            readiness = self.service.readiness()
-        except ServiceError:
-            readiness = None
         return {
             "on_air": False,
-            "readiness": readiness,
+            "readiness": self.readiness(),
             "language_model": self.language_model,
             "export": self.exported,
         }
@@ -115,6 +147,9 @@ class Desk:
         if action == "stop":
             with self.lock:
                 self.stop()
+            return self.state()
+        if action == "stop-models":
+            self.stop_models()
             return self.state()
         if action == "fields":
             return vars(extract_fields(str(data.get("caption") or "")[:4096]))

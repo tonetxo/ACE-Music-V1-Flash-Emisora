@@ -217,6 +217,11 @@ class Radio:
                 log.warning("ACE Music service: %s", error)
             self.service_error = str(error)
 
+    def sessions(self) -> set[str]:
+        """The service's IDs of every song this station asked for."""
+        with self.lock:
+            return {*self.abandoned, *(s.session_id for s in self.segments if s.session_id)}
+
     def drop_abandoned(self) -> None:
         for session in list(self.abandoned):
             status = self.service.events(session, 0)["status"]

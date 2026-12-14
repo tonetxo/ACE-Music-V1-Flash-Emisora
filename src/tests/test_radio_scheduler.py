@@ -16,6 +16,7 @@ import numpy as np
 from radio import audio
 from radio.schema import DONE, FAILED, PLANNED, READY, Prompt, Station
 from radio.scheduler import Radio, start_margin
+from radio.server import Desk
 from radio.service import RATE, Service, ServiceError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -297,7 +298,7 @@ class RealService(unittest.TestCase):
 
     def ready(self):
         try:
-            return self.service.readiness() == "ready"
+            return self.service.info()["readiness"] == "ready"
         except ServiceError:
             return False
 
@@ -337,6 +338,15 @@ class RealService(unittest.TestCase):
         self.assertTrue(listing[-1]["title"].startswith("Radio 01 · "))
         radio.save(0)
         self.assertEqual(self.service.call(f"/api/sessions/{first.session_id}")["song"]["rating"], 1)
+
+    def test_the_service_ends_in_the_middle_of_a_song(self):
+        desk = Desk(self.service)
+        desk.start({"station": {"start": {"caption": "Ambient"}, "end": {"caption": "Techno"}, "segments": 4}})
+        self.addCleanup(desk.stop)
+        self.wait(lambda: desk.radio.segments[0].session_id)
+        self.assertEqual(desk.post("stop-models", {})["on_air"], False)
+        self.wait(lambda: desk.state()["readiness"] is None)
+        self.assertEqual(self.process.wait(timeout=10), 0)
 
 
 if __name__ == "__main__":

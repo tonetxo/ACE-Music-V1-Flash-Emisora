@@ -137,6 +137,28 @@ $("redirect").onclick = () => act(async () => {
 });
 $("off").onclick = () => act(async () => { player.stop(); show(await (await api("/stop", {})).json()); });
 
+// The models are only stopped by a second press, within a few seconds of the first.
+let armed = 0;
+function arm(on) {
+  clearTimeout(armed);
+  armed = on ? setTimeout(() => { arm(false); $("problem").textContent = ""; }, 6000) : 0;
+  $("models").textContent = t(on ? "models-sure" : "models-off");
+}
+arm(false);
+$("models").onclick = () => {
+  if (!armed) {
+    arm(true);
+    $("problem").textContent = t(state.on_air ? "models-warning" : "models-tip");
+    return;
+  }
+  arm(false);
+  act(async () => {
+    const reply = await (await api("/stop-models", {})).json();
+    player.stop();
+    show(reply);
+  });
+};
+
 // Controls
 
 async function play() {
@@ -207,7 +229,7 @@ function showDial() {
 
 function notice() {
   if (failure) return t(failure);
-  if (!state.on_air) return state.readiness === undefined ? "" : state.readiness === null ? t("no-service") : state.readiness === "ready" ? "" : t("warming");
+  if (!state.on_air) return state.readiness === undefined ? "" : state.readiness === null ? t("no-service") : state.readiness === "ready" ? "" : t(state.readiness === "stopping" ? "models-stopping" : "warming");
   if (state.service_error) return /Connection refused|unreachable/i.test(state.service_error) ? t("no-service") : /warming|Load the resident/.test(state.service_error) ? t("warming") : state.service_error;
   if (player.skipping) return t("skipping");
   if (state.current < 0 && !state.segments.some(s => s.playable)) return t(state.writing && !state.segments[0].session_id ? "first-words" : "first");
@@ -277,6 +299,8 @@ function show(reply) {
   $("broadcast").textContent = t(state.on_air ? "rebroadcast" : "broadcast");
   $("broadcast").classList.toggle("bronze", !state.on_air);
   $("redirect").hidden = $("off").hidden = !state.on_air;
+  $("models").hidden = !state.on_air && (!state.readiness || state.readiness === "stopping");
+  $("broadcast").disabled = state.readiness === "stopping";
   showPlaying();
   showNext();
   showExport();

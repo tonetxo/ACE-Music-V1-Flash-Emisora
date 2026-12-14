@@ -10,7 +10,7 @@ import time
 import unittest
 
 from radio.server import PAGES, Desk, build
-from radio.service import RATE
+from radio.service import RATE, ServiceError
 
 from tests.test_radio_scheduler import SimulatedService
 
@@ -25,7 +25,10 @@ class Server(unittest.TestCase):
     def setUp(self):
         logging.getLogger("radio").setLevel(logging.CRITICAL)
         self.service = SimulatedService()
-        self.service.readiness = lambda: "ready"
+        self.info = {"readiness": "ready", "running": [], "queued": []}
+        self.shutdowns = 0
+        self.service.info = self.answer
+        self.service.shutdown = self.shutdown
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.desk = Desk(self.service, sets=Path(temporary.name))
@@ -35,6 +38,14 @@ class Server(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.addCleanup(self.desk.stop)
+
+    def answer(self):
+        if self.info is None:
+            raise ServiceError("Connection refused")
+        return self.info
+
+    def shutdown(self):
+        self.shutdowns += 1
 
     def ask(self, path, body=None, **headers):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -111,6 +122,29 @@ class Server(unittest.TestCase):
         self.assertEqual(self.ask("/api/radio/set?kind=flac")[1][:4], b"fLaC")
         self.assertGreaterEqual(len(self.ask("/api/radio/set?kind=json")[1]["songs"]), 1)
         self.assertEqual(self.ask("/api/radio/set?kind=../x")[0], 404)
+
+    def test_the_models_are_stopped_with_the_station(self):
+        self.ask("/api/radio/start", {"station": STATION})
+        self.wait(lambda: self.service.order)
+        self.info["running"] = [self.desk.radio.segments[0].session_id]
+        status, state = self.ask("/api/radio/stop-models", {})
+        self.assertEqual((status, state["on_air"], state["readiness"], self.shutdowns), (200, False, "stopping", 1))
+        self.assertEqual(self.ask("/api/radio/start", {"station": STATION})[1]["error"], "models-stopping")
+        self.info = None  # The models have ended.
+        self.assertIsNone(self.ask("/api/radio")[1]["readiness"])
+        self.assertEqual(self.ask("/api/radio/stop-models", {})[0], 200)
+        self.info = {"readiness": "warming"}  # Started again by hand.
+        self.assertEqual(self.ask("/api/radio")[1]["readiness"], "warming")
+        self.assertEqual(self.shutdowns, 1)
+
+    def test_the_models_go_on_while_others_need_them(self):
+        self.ask("/api/radio/start", {"station": STATION})
+        self.info["queued"] = ["f" * 32]
+        self.assertEqual(self.ask("/api/radio/stop-models", {})[1]["error"], "models-busy")
+        self.info["queued"] = []
+        self.desk.exported = {"status": "working"}
+        self.assertEqual(self.ask("/api/radio/stop-models", {})[1]["error"], "models-exporting")
+        self.assertEqual((self.shutdowns, self.ask("/api/radio")[1]["on_air"]), (0, True))
 
     def test_wrong_requests_are_explained(self):
         self.assertIn("No station", self.ask("/api/radio/like", {"index": 0})[1]["error"])

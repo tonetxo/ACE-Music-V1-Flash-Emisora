@@ -9,6 +9,9 @@ acemusic service start        # the models
 uv run python -m radio        # the station's page, http://127.0.0.1:23790/radio
 ```
 
+`radio/start.sh` does both on Linux and opens the page. It asks first when the GPU has little free memory.
+Ctrl+C ends the page; the models go on until `acemusic service stop` or **Stop the models** on the page.
+
 ## On the page
 
 The dial is the journey: one lamp per song, its tempo above and its key below. Songs that are ready, being
@@ -23,6 +26,8 @@ written or left out look different, and the needle shows where the music is.
   its own words when the model is too slow or answers with something unusable.
 - **Crossfades** meet on a downbeat and last whole bars, as near the length asked for as the two tempos
   allow: the further apart they are, the shorter the fade. Skip waits for the next bar.
+- **End the broadcast** leaves the models loaded for the next one. **Stop the models** also ends the ACE
+  Music service and frees the GPU, unless it is making a song for someone else.
 - **Export** writes the finished songs to `~/.local/share/acemusic/radio/` as one FLAC, with `.cue` and
   `.json`. The FLAC's `WORKFLOW` tag holds the station and every prompt and seed.
 

@@ -46,8 +46,12 @@ class Service:
         except (OSError, ValueError) as error:
             raise ServiceError(str(error)) from error
 
-    def readiness(self) -> str:
-        return self.call("/api/info")["readiness"]
+    def info(self) -> dict:
+        return self.call("/api/info")
+
+    def shutdown(self) -> None:
+        """Ask the service to stop its models and itself. It answers until they have ended."""
+        self.call("/api/shutdown", {})
 
     def workspace(self, name: str) -> str:
         """The ID of the library workspace with this name, made when there is none."""
